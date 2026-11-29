@@ -171,6 +171,7 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
     }
     val recovery = remember { RecoveryTracker() }
     var recovering by remember { mutableStateOf(false) }
+    var connecting by remember { mutableStateOf(false) }
     val videoFormat = remember(ui.tracks) { selectedVideoFormat(ui.tracks) }
     val audioFormat = remember(ui.tracks) { selectedAudioFormat(ui.tracks) }
     val panel = remember { PanelState() }
@@ -295,10 +296,23 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
         } else {
             0L
         }
-        val subtitles = request.subtitles.mapIndexed { index, source ->
+        // A network share: the list of subtitle files is asked for here, so the screen is already
+        // open ("Connecting ...") while a slow or switched-off server is tried.
+        val sidecar = if (request.lookUpSubtitles) {
+            connecting = true
+            try {
+                withContext(Dispatchers.IO) { FileBrowser.findSubtitlesFor(context, request.uri) }
+            } finally {
+                connecting = false
+            }
+        } else {
+            request.subtitles
+        }
+        val subtitles = sidecar.mapIndexed { index, source ->
             MediaItem.SubtitleConfiguration.Builder(source.uri)
                 .setMimeType(source.mimeType)
                 .setLabel(source.label)
+                .setLanguage(source.language)
                 .setSelectionFlags(if (index == 0 && settings.autoSubtitles) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
@@ -531,6 +545,8 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                     color = NeoColors.TextDim,
                 )
             }
+        } else if (connecting) {
+            NeoText("Connecting to the network share...", size = 22.sp, color = NeoColors.TextSecondary, modifier = Modifier.align(Alignment.Center))
         } else if (ui.playbackState == Player.STATE_BUFFERING) {
             NeoText("Buffering...", size = 22.sp, color = NeoColors.TextSecondary, modifier = Modifier.align(Alignment.Center))
         }

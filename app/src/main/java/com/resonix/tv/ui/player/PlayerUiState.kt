@@ -12,7 +12,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import com.resonix.tv.diag.AppLog
+import com.resonix.tv.net.SmbGiveUpException
 import com.resonix.tv.net.SmbIoException
+import com.resonix.tv.net.SmbProblem
 
 /** Compose-observable snapshot of an ExoPlayer instance. Call [poll] a few times per second. */
 @Stable
@@ -55,7 +57,7 @@ class PlayerUiState(private val player: Player) {
                 "${error.errorCodeName} | ${error.message} | at ${player.currentPosition / 1000} s\n" +
                     Log.getStackTraceString(error).take(1500),
             )
-            this@PlayerUiState.errorRetryable = isRetryable(error.errorCode)
+            this@PlayerUiState.errorRetryable = isRetryable(error.errorCode) && !smbGaveUp(error)
             this@PlayerUiState.error = friendlyMessage(error)
         }
     }
@@ -87,8 +89,8 @@ class PlayerUiState(private val player: Player) {
 /** A message people can understand, with the technical code underneath for the developer. */
 private fun friendlyMessage(error: PlaybackException): String {
     // A problem on a network share: the network layer already knows the plain words for it.
-    val smb = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<SmbIoException>().firstOrNull()
-    if (smb != null) return smb.problem.text + "\n" + error.errorCodeName
+    val smb = smbProblemOf(error)
+    if (smb != null) return smb.text + "\n" + error.errorCodeName
     val text = when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
         PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
@@ -106,6 +108,19 @@ private fun friendlyMessage(error: PlaybackException): String {
     }
     return text + "\n" + error.errorCodeName
 }
+
+/** The network-share problem behind an error (for the message), or null when it is not a network-share error. */
+private fun smbProblemOf(error: PlaybackException): SmbProblem? {
+    for (cause in generateSequence<Throwable>(error) { it.cause }) {
+        if (cause is SmbGiveUpException) return cause.problem
+        if (cause is SmbIoException) return cause.problem
+    }
+    return null
+}
+
+/** True when the network layer already tried and decided that waiting will not help. */
+private fun smbGaveUp(error: PlaybackException): Boolean =
+    generateSequence<Throwable>(error) { it.cause }.any { it is SmbGiveUpException }
 
 /** Errors that can go away by themselves; "format not supported" and "file damaged" never do. */
 private fun isRetryable(code: Int): Boolean = when (code) {

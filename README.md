@@ -132,7 +132,7 @@ No accounts. No ads. No telemetry. Your files stay where they are; the network i
 - **Picture modes** — Fit, Zoom or Stretch, saved for next time.
 - **Subtitle looks** — size, a clear outline (white or yellow) and height, so they fit your TV.
 - **Next episode** — optional: when a movie ends, the next file in the same folder plays by itself.
-- **Subtitle files** — `.srt`, `.vtt`, `.ass` and `.ssa` files next to the movie are found and (optionally) switched on automatically. The size is adjustable in Settings (75 % – 200 %).
+- **Subtitle files** — `.srt`, `.vtt`, `.ass` and `.ssa` files next to the movie are found and (optionally) switched on automatically. The language is read from the file name (`Film.en.srt`, `Film.eng.srt`, `Film.Malayalam.srt` all show up as *English* / *Malayalam*), so *Remember audio and subtitle language* works for them too. The size is adjustable in Settings (75 % – 200 %).
 - **Resume** — continue where you stopped (a movie that is almost finished starts from the beginning again). The movie pauses by itself when you press HOME or the TV goes to sleep, and returns to the list when it ends. You can switch resuming off in Settings.
 - **Match frame rate (24p)** — optional. The TV switches to a refresh rate that fits the movie (24 / 48 / 72 Hz for film, 50 Hz for 25 fps and so on, at the same picture size), so slow pans stop juddering. The screen blinks once while it changes. *Info* shows what was chosen.
 - **Playback info** — the *Info* tab of the audio panel shows codec, resolution, HDR, bitrate, which decoders really run (hardware or software, FFmpeg or the TV's own), dropped frames, buffer, the screen mode and where the movie comes from (local file, network share or web link).
@@ -142,7 +142,7 @@ No accounts. No ads. No telemetry. Your files stay where they are; the network i
 
 #### Files & Library
 - **Storage cards** — internal storage, SD cards and USB drives with live usage bars. A hint card shows up while no USB drive is plugged in.
-- **Built-in file browser** — folders first, then every common video and audio format (MKV, MP4, AVI, TS, M2TS, FLAC, DTS and many more). Hidden files and system folders (recycle bins, NAS thumbnail folders) are left out. It remembers the last folder you used.
+- **Built-in file browser** — folders first, then every common video and audio format (MKV, MP4, AVI, TS, M2TS, FLAC, DTS and many more). Hidden files and system folders (recycle bins, NAS thumbnail folders) are left out. It remembers the last folder you used and, after a movie, puts the cursor back on the line where you were.
 - **Recently Watched** — Home shows your last 8 movies with preview pictures and a progress bar; *View all* lists up to 30. Press OK to continue where you stopped. *Clear watch history* in Settings removes the list and the pictures.
 - **Network shares (SMB)** — play movies from a NAS or a PC. The *Network* card on Home lists your saved shares and *Add share* sets up a new one (name, server, share, user, password, domain or guest login). *Find servers* looks for NAS boxes and PCs on your network by itself, and *Test connection* says in plain words what is wrong (wrong password, server not found, timeout, SMB version). Passwords are encrypted with the Android Keystore and are never written to the log or to the watch history. The same browser, sorting, subtitle files, resume, next-episode autoplay and 24p matching work on a share as on a USB drive, and seeking works too. SMB 2 and SMB 3 only (SMB 1 is not supported); no preview pictures for network files. See [Network Shares](#network) for the full guide.
 - **Open from anywhere** — "Open with ResonixTV" from a file manager, a browser or another app, for video and audio files and for web links (`http` / `https`).
@@ -292,6 +292,7 @@ Press OK on a line to type it: a small box with the TV's keyboard opens. The pas
 
 **Good to know**
 - Passwords are encrypted with a key in the Android Keystore and are never shown again, written to the log or put in the watch history. The history only holds addresses like `smb://nas/Movies/Film.mkv`.
+- If the server is switched off, the error shows after a few seconds (not after a long wait) and the TV does not keep retrying on its own; switch the server on and press OK. A *Connecting to the network share...* note shows while the TV is asking.
 - If you delete a saved share, its movies in *Recently Watched* cannot be played until you add the share again.
 - The TV cannot ask a server for its complete list of shares. If your share is not in the list, edit the share and type its name.
 - Network files have no preview pictures.

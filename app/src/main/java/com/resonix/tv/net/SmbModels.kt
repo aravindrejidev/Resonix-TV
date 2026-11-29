@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceException
+import java.io.FileNotFoundException
 
 /** A saved network share. The password is NOT part of this class: it lives encrypted in [SmbShareStore]. */
 data class SmbShare(
@@ -106,4 +107,16 @@ class SmbIoException(val problem: SmbProblem, cause: Throwable? = null) :
     DataSourceException(cause, problem.playbackCode) {
     override val message: String
         get() = problem.text
+}
+
+/**
+ * "Waiting will not help": the first try to open a file failed because the server is off, not
+ * reachable, or said no. It is a FileNotFoundException on purpose: ExoPlayer never repeats a load
+ * that failed that way, so the error appears after one try instead of after many. The details are
+ * in [problem]; [original] keeps the first exception for the log.
+ */
+class SmbGiveUpException(val problem: SmbProblem, private val original: Throwable?) :
+    FileNotFoundException(problem.text) {
+    override val cause: Throwable?
+        get() = original
 }

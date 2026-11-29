@@ -139,6 +139,7 @@ object FileBrowser {
                 uri = source.uriOf(dir, item.name),
                 mimeType = SUBTITLE_TYPES.getValue(extensionOf(item.name)),
                 label = label.ifEmpty { "Subtitles" },
+                language = LanguageGuess.fromFileSuffix(rest),
             )
         }
     }

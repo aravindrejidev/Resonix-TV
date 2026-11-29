@@ -21,7 +21,9 @@ import com.resonix.tv.net.SmbOpenFile
 import com.resonix.tv.net.SmbProblem
 import com.resonix.tv.net.SmbShareStore
 import com.resonix.tv.net.SmbUri
+import java.io.IOException
 import java.io.InterruptedIOException
+import com.resonix.tv.net.SmbGiveUpException
 
 /**
  * Plays files from a network share (smb://host/share/path).
@@ -40,6 +42,9 @@ class SmbDataSource(context: Context) : BaseDataSource(/* isNetwork = */ true) {
     private var credentials: SmbCredentials? = null
     private var handle: SmbOpenFile? = null
     private var opened = false
+
+    /** Has this data source ever opened its file? A failure before the first success is not retried. */
+    private var everOpened = false
 
     /** Block read from the server; the player takes its bytes from here. */
     private val block = ByteArray(MAX_BLOCK)
@@ -74,9 +79,10 @@ class SmbDataSource(context: Context) : BaseDataSource(/* isNetwork = */ true) {
             AppLog.log("SMB_OPEN", "${fileName(parsed.path)} from ${dataSpec.position / 1_048_576} MB")
         } catch (e: Exception) {
             releaseHandle()
-            throw SmbErrors.toIo(e)
+            throw giveUpIfHopeless(SmbErrors.toIo(e))
         }
         opened = true
+        everOpened = true
         openedAtMs = System.currentTimeMillis()
         bytesDelivered = 0L
         transferStarted(dataSpec)
@@ -95,6 +101,18 @@ class SmbDataSource(context: Context) : BaseDataSource(/* isNetwork = */ true) {
         bytesDelivered += count
         bytesTransferred(count)
         return count
+    }
+
+    /**
+     * A server that is off or says "no" at the very first try will not change its mind while
+     * ExoPlayer waits and repeats the load, so the error goes up at once. Later failures (the
+     * Wi-Fi dropped in the middle of a movie) keep ExoPlayer's normal retries.
+     */
+    private fun giveUpIfHopeless(error: IOException): IOException {
+        val problem = (error as? SmbIoException)?.problem ?: return error
+        val serverSide = problem == SmbProblem.TIMEOUT || problem == SmbProblem.UNREACHABLE ||
+            problem == SmbProblem.REFUSED || problem == SmbProblem.CONNECTION_LOST
+        return if (SmbErrors.isDefinite(problem) || (!everOpened && serverSide)) SmbGiveUpException(problem, error) else error
     }
 
     /** Reads the next block from the server. False = the file ended earlier than the server said. */

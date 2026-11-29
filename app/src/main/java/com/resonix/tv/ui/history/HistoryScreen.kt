@@ -33,6 +33,7 @@ import com.resonix.tv.data.FileBrowser
 import com.resonix.tv.data.HistoryStore
 import com.resonix.tv.input.KeyRouter
 import com.resonix.tv.input.RemoteKey
+import com.resonix.tv.net.SmbUri
 import com.resonix.tv.player.PlayRequest
 import com.resonix.tv.ui.components.NeoChip
 import com.resonix.tv.ui.components.NeoIcon
@@ -76,10 +77,15 @@ fun HistoryScreen(onPlay: (PlayRequest) -> Unit, onExit: () -> Unit) {
                 RemoteKey.SELECT, RemoteKey.RIGHT -> {
                     val entry = entries.getOrNull(cursor)
                     if (entry != null) {
-                        scope.launch {
-                            val uri = Uri.parse(entry.uri)
-                            val subtitles = withContext(Dispatchers.IO) { FileBrowser.findSubtitlesFor(context, uri) }
-                            currentOnPlay(PlayRequest(uri, entry.title, subtitles))
+                        val uri = Uri.parse(entry.uri)
+                        if (SmbUri.isSmb(uri)) {
+                            // Network: open the player at once, it asks the server by itself.
+                            currentOnPlay(PlayRequest(uri, entry.title, emptyList(), lookUpSubtitles = true))
+                        } else {
+                            scope.launch {
+                                val subtitles = withContext(Dispatchers.IO) { FileBrowser.findSubtitlesFor(context, uri) }
+                                currentOnPlay(PlayRequest(uri, entry.title, subtitles))
+                            }
                         }
                     }
                     true

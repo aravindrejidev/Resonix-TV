@@ -96,6 +96,12 @@ private fun openSource(context: Context, start: BrowseStart): OpenedSource = whe
 /** Last folder shown per network share: coming back from the player returns to the same folder. */
 private val lastSmbFolder = HashMap<String, String>()
 
+/** Where the cursor was in each folder (kept while the app runs): coming back from the player lands on the same line. */
+private val cursorMemory = HashMap<String, Int>()
+
+private fun cursorKey(start: BrowseStart, dir: String?): String =
+    (if (start is BrowseStart.Smb) smbKey(start) else "local") + "|" + (dir ?: "")
+
 private fun smbKey(start: BrowseStart.Smb): String = start.shareId + "|" + start.shareName
 
 private sealed interface BrowserRow {
@@ -163,7 +169,6 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
     var reloadTick by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var cursor by remember { mutableIntStateOf(0) }
-    val cursorMemory = remember { HashMap<String, Int>() }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -199,7 +204,7 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
             if (!network) prefs.edit().putString("last_dir", folder).apply()
         }
     }
-    LaunchedEffect(dir) { cursor = cursorMemory[dir ?: ""] ?: 0 }
+    LaunchedEffect(dir) { cursor = cursorMemory[cursorKey(start, dir)] ?: 0 }
 
     val rows: List<BrowserRow> = remember(dir, roots, entries, hasPermission, allFiles) {
         buildList<BrowserRow> {
@@ -213,10 +218,11 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
         }
     }
     val latestRows by rememberUpdatedState(rows)
-    LaunchedEffect(rows.size) { if (!loading) cursor = cursor.coerceIn(0, (rows.size - 1).coerceAtLeast(0)) }
+    // An empty list (still loading) must not throw away the remembered line.
+    LaunchedEffect(rows.size) { if (!loading && rows.isNotEmpty()) cursor = cursor.coerceIn(0, rows.size - 1) }
 
     fun enter(target: String?) {
-        cursorMemory[dir ?: ""] = cursor
+        cursorMemory[cursorKey(start, dir)] = cursor
         dir = target
     }
 
@@ -240,6 +246,7 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
     fun play(entry: BrowserEntry) {
         val src = source ?: return
         val folder = dir ?: return
+        cursorMemory[cursorKey(start, dir)] = cursor
         scope.launch {
             val subtitles = withContext(Dispatchers.IO) { FileBrowser.findSubtitles(src, folder, entry.name) }
             currentOnPlay(PlayRequest(src.uriOf(folder, entry.name), entry.name.substringBeforeLast('.'), subtitles))

@@ -40,6 +40,7 @@ import com.resonix.tv.data.listWithUsage
 import com.resonix.tv.data.rememberThumbnail
 import com.resonix.tv.input.RemoteKey
 import com.resonix.tv.net.SmbShareStore
+import com.resonix.tv.net.SmbUri
 import com.resonix.tv.player.PlayRequest
 import com.resonix.tv.ui.components.NeoHistoryCard
 import com.resonix.tv.ui.components.NeoIcon
@@ -196,10 +197,15 @@ fun HomeSection(
                     } else {
                         val entry = latestRecent.getOrNull(recentCol)
                         if (entry != null) {
-                            scope.launch {
-                                val uri = Uri.parse(entry.uri)
-                                val subtitles = withContext(Dispatchers.IO) { FileBrowser.findSubtitlesFor(context, uri) }
-                                currentOnPlay(PlayRequest(uri, entry.title, subtitles))
+                            val uri = Uri.parse(entry.uri)
+                            if (SmbUri.isSmb(uri)) {
+                                // Network: open the player at once, it asks the server by itself.
+                                currentOnPlay(PlayRequest(uri, entry.title, emptyList(), lookUpSubtitles = true))
+                            } else {
+                                scope.launch {
+                                    val subtitles = withContext(Dispatchers.IO) { FileBrowser.findSubtitlesFor(context, uri) }
+                                    currentOnPlay(PlayRequest(uri, entry.title, subtitles))
+                                }
                             }
                         } else {
                             currentOnHistory()

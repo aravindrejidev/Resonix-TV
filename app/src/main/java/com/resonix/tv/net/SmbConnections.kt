@@ -47,6 +47,9 @@ object SmbConnections {
     /** After a wrong password, the same login is not tried again for this long (account lock-outs). */
     private const val AUTH_COOLDOWN_MS = 20_000L
 
+    /** How long a failed server is remembered, so that several requests in a row fail at once instead of waiting one after the other. */
+    private const val HOST_FAILURE_MEMORY_MS = 3_000L
+
     private const val ATTR_HIDDEN_OR_SYSTEM = 0x6L
     private const val ATTR_DIRECTORY = 0x10L
 
@@ -76,6 +79,9 @@ object SmbConnections {
     private val locks = ConcurrentHashMap<String, Any>()
     private val authFailedAt = ConcurrentHashMap<String, Long>()
     private val providerReady = AtomicBoolean(false)
+
+    /** A server that just failed to answer is not asked again for a moment (see [precheck]). */
+    private val hostFailures = ConcurrentHashMap<String, Pair<Long, SmbProblem>>()
 
     /** Closing a dead connection can take a while: never do it on the caller's thread. */
     private val closer = Executors.newCachedThreadPool { runnable ->
@@ -191,6 +197,9 @@ object SmbConnections {
         for (key in authFailedAt.keys.toList()) {
             if (key.startsWith(prefix)) authFailedAt.remove(key)
         }
+        for (key in hostFailures.keys.toList()) {
+            if (key.startsWith(prefix)) hostFailures.remove(key)
+        }
     }
 
     /** The connection broke while reading: throw it away so the next open starts clean. */
@@ -281,18 +290,29 @@ object SmbConnections {
 
     /** A quick check of the TCP port first: unknown host, refused and timeout are then told apart clearly. */
     private fun precheck(host: String, port: Int) {
-        val address = try {
-            InetAddress.getByName(host)
-        } catch (e: Exception) {
-            throw SmbIoException(SmbProblem.HOST_NOT_FOUND, e)
+        val key = host.lowercase() + ":" + port
+        val recent = hostFailures[key]
+        if (recent != null && System.currentTimeMillis() - recent.first < HOST_FAILURE_MEMORY_MS) {
+            throw SmbIoException(recent.second)
         }
-        val socket = Socket()
         try {
-            socket.connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
+            val address = try {
+                InetAddress.getByName(host)
+            } catch (e: Exception) {
+                throw SmbIoException(SmbProblem.HOST_NOT_FOUND, e)
+            }
+            val socket = Socket()
+            try {
+                socket.connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
+            } catch (e: Exception) {
+                throw SmbErrors.toIo(e)
+            } finally {
+                runCatching { socket.close() }
+            }
+            hostFailures.remove(key)
         } catch (e: Exception) {
-            throw SmbErrors.toIo(e)
-        } finally {
-            runCatching { socket.close() }
+            hostFailures[key] = Pair(System.currentTimeMillis(), SmbErrors.classify(e))
+            throw e
         }
     }
 
