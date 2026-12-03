@@ -38,8 +38,10 @@ import com.resonix.tv.audio.EqMode
 import com.resonix.tv.input.RemoteKey
 import com.resonix.tv.player.FrameRateMatcher
 import com.resonix.tv.player.PlaybackStats
+import com.resonix.tv.player.PlayerTuning
 import com.resonix.tv.player.audioDecoderLabel
 import com.resonix.tv.player.bitDepthText
+import com.resonix.tv.player.formatDelay
 import com.resonix.tv.player.hdrName
 import com.resonix.tv.player.videoCodecName
 import com.resonix.tv.player.videoDecoderLabel
@@ -64,6 +66,7 @@ enum class PanelTab(val title: String) {
     EQUALIZER("Equalizer"),
     PRESETS("Presets"),
     PICTURE("Picture"),
+    SYNC("Sync"),
     INFO("Info"),
 }
 
@@ -261,6 +264,7 @@ class AudioPanelController(
     private val onChoose: (TrackItem.Choice) -> Unit,
     private val pictureMode: () -> Int,
     private val onPictureMode: (Int) -> Unit,
+    private val tuning: PlayerTuning,
 ) {
     fun displayedChannels(): Int = channelCount().let { if (it <= 0) 2 else it }.coerceAtMost(8)
 
@@ -281,7 +285,8 @@ class AudioPanelController(
             return true
         }
         when (state.tab) {
-            PanelTab.TRACKS, PanelTab.PRESETS, PanelTab.PICTURE -> listKey(key)
+            PanelTab.TRACKS, PanelTab.PRESETS -> listKey(key)
+            PanelTab.PICTURE, PanelTab.SYNC -> adjustListKey(key, repeat)
             PanelTab.CHANNELS -> faderKey(key, repeat)
             PanelTab.EQUALIZER -> eqKey(key, repeat)
             PanelTab.INFO -> Unit // read-only, the cursor never enters it
@@ -308,10 +313,15 @@ class AudioPanelController(
         }
     }
 
-    /** Presets tab: night mode, every preset, then "Reset everything". Picture tab: fit, zoom, stretch. */
+    /**
+     * Presets tab: night mode, every preset, then "Reset everything".
+     * Picture tab: fit, zoom, stretch, then the zoom level and the vertical scale.
+     * Sync tab: playback speed, subtitle delay, audio delay.
+     */
     private fun listCount(): Int = when (state.tab) {
         PanelTab.TRACKS -> trackItems().size
-        PanelTab.PICTURE -> 3
+        PanelTab.PICTURE -> 5
+        PanelTab.SYNC -> 3
         else -> DspPresets.ALL.size + 2
     }
 
@@ -334,13 +344,47 @@ class AudioPanelController(
         }
     }
 
+    /**
+     * Picture and Sync tabs: UP / DOWN choose a line like in any list, LEFT / RIGHT change the value
+     * of the line (hold = bigger steps), OK puts that line back to normal.
+     */
+    private fun adjustListKey(key: RemoteKey, repeat: Int) {
+        if (key != RemoteKey.LEFT && key != RemoteKey.RIGHT) {
+            listKey(key)
+            return
+        }
+        val direction = if (key == RemoteKey.RIGHT) 1 else -1
+        val fast = repeat > 6
+        if (state.tab == PanelTab.PICTURE) {
+            when (state.cursor) {
+                3 -> tuning.stepZoom(direction, fast)
+                4 -> tuning.stepVertical(direction, fast)
+            }
+        } else {
+            when (state.cursor) {
+                0 -> if (repeat == 0) tuning.stepSpeed(direction) // one step per press, also when held
+                1 -> tuning.stepSubtitleDelay(direction, fast)
+                2 -> tuning.stepAudioDelay(direction, fast)
+            }
+        }
+    }
+
     private fun activate() {
         when (state.tab) {
             PanelTab.TRACKS -> {
                 val item = trackItems().getOrNull(state.cursor)
                 if (item is TrackItem.Choice) onChoose(item)
             }
-            PanelTab.PICTURE -> onPictureMode(state.cursor)
+            PanelTab.PICTURE -> when (state.cursor) {
+                3 -> tuning.resetZoom()
+                4 -> tuning.resetVertical()
+                else -> onPictureMode(state.cursor)
+            }
+            PanelTab.SYNC -> when (state.cursor) {
+                0 -> tuning.resetSpeed()
+                1 -> tuning.resetSubtitleDelay()
+                else -> tuning.resetAudioDelay()
+            }
             else -> {
                 if (state.cursor == 0) {
                     dsp.cycleNightLevel()
@@ -417,6 +461,7 @@ fun AudioPanel(
     meters: List<Float>,
     sampleRate: Int,
     pictureMode: Int,
+    tuning: PlayerTuning,
     stats: PlaybackStats,
     videoFormat: Format?,
     audioFormat: Format?,
@@ -453,13 +498,18 @@ fun AudioPanel(
                 PanelTab.CHANNELS -> ChannelsContent(state, dsp, controller.displayedChannels(), channelCount, meters)
                 PanelTab.EQUALIZER -> EqualizerContent(state, dsp, sampleRate)
                 PanelTab.PRESETS -> PresetsContent(state, dsp)
-                PanelTab.PICTURE -> PictureContent(state, pictureMode)
+                PanelTab.PICTURE -> PictureContent(state, pictureMode, tuning)
+                PanelTab.SYNC -> SyncContent(state, tuning)
                 PanelTab.INFO -> InfoContent(stats, videoFormat, audioFormat, bufferAheadMs)
             }
         }
 
         NeoText(
-            text = "LEFT / RIGHT  choose      UP / DOWN  change      OK  mute or reset      BACK  up one level",
+            text = if (state.inContent && (state.tab == PanelTab.PICTURE || state.tab == PanelTab.SYNC)) {
+                "UP / DOWN  choose a line      LEFT / RIGHT  change it (hold = faster)      OK  back to normal      BACK  up one level"
+            } else {
+                "LEFT / RIGHT  choose      UP / DOWN  change      OK  mute or reset      BACK  up one level"
+            },
             size = 12.sp,
             color = NeoColors.TextDim,
         )
@@ -712,19 +762,29 @@ private fun PresetsContent(state: PanelState, dsp: DspController) {
     }
 }
 
-/** How the picture fills the screen. Saved, so the next movie looks the same. */
+/**
+ * How the picture fills the screen. Saved, so the next movie looks the same.
+ * Fit / Zoom / Stretch are the three ways the player fits the picture to the screen. Below them are
+ * two fine adjustments on top: the whole picture larger, and the picture taller only. They are
+ * for films that carry black bars inside the picture, which no fit mode can remove.
+ */
 @Composable
-private fun PictureContent(state: PanelState, pictureMode: Int) {
+private fun PictureContent(state: PanelState, pictureMode: Int, tuning: PlayerTuning) {
     val options = listOf(
         "Fit" to "The whole picture, with black bars where the shapes differ",
         "Zoom" to "Fills the screen; the edges of the picture are cut off",
         "Stretch" to "Fills the screen; the picture is pulled out of shape",
     )
-    Column(
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.cursor, state.inContent) {
+        if (state.inContent) listState.animateScrollToItem((state.cursor - 2).coerceAtLeast(0))
+    }
+    LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        options.forEachIndexed { index, option ->
+        itemsIndexed(options) { index, option ->
             NeoRow(
                 title = option.first,
                 subtitle = option.second,
@@ -732,5 +792,49 @@ private fun PictureContent(state: PanelState, pictureMode: Int) {
                 marker = if (pictureMode == index) "ACTIVE" else null,
             )
         }
+        item {
+            NeoRow(
+                title = "Zoom level",
+                subtitle = "Makes the whole picture larger, in proportion. The sides are cut off. LEFT / RIGHT change it",
+                focused = state.inContent && state.cursor == 3,
+                marker = "${tuning.zoomPercent} %",
+            )
+        }
+        item {
+            NeoRow(
+                title = "Vertical scale",
+                subtitle = "Makes the picture taller only: pushes black bars that are part of the film off the screen. LEFT / RIGHT change it",
+                focused = state.inContent && state.cursor == 4,
+                marker = "${tuning.verticalPercent} %",
+            )
+        }
+    }
+}
+
+/** Playback speed, subtitle delay and audio delay. */
+@Composable
+private fun SyncContent(state: PanelState, tuning: PlayerTuning) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        NeoRow(
+            title = "Playback speed",
+            subtitle = "From 0.5x to 2x, the voices keep their pitch. LEFT slower, RIGHT faster. This movie only",
+            focused = state.inContent && state.cursor == 0,
+            marker = tuning.speedLabel(),
+        )
+        NeoRow(
+            title = "Subtitle delay",
+            subtitle = "Subtitles too early? RIGHT. Too late? LEFT. This movie only",
+            focused = state.inContent && state.cursor == 1,
+            marker = formatDelay(tuning.subtitleDelayMs),
+        )
+        NeoRow(
+            title = "Audio delay",
+            subtitle = "Voices before the lips? RIGHT. After the lips? LEFT. Remembered for every movie",
+            focused = state.inContent && state.cursor == 2,
+            marker = formatDelay(tuning.audioDelayMs),
+        )
     }
 }

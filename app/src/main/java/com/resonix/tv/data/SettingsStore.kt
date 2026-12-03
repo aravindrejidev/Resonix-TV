@@ -35,6 +35,18 @@ class SettingsStore private constructor(private val prefs: SharedPreferences) {
     var pictureMode by mutableIntStateOf(prefs.getInt("picture_mode", 0))
         private set
 
+    /** Extra enlargement of the whole picture on top of Fit / Zoom / Stretch, in percent (100 = off). Remembered. */
+    var zoomPercent by mutableIntStateOf(prefs.getInt("zoom_percent", 100))
+        private set
+
+    /** Makes the picture taller or shorter only, in percent (100 = off). Pushes baked-in black bars out. Remembered. */
+    var verticalPercent by mutableIntStateOf(prefs.getInt("vertical_percent", 100))
+        private set
+
+    /** Sound delay in milliseconds: + plays the sound later, - earlier. Remembered (it belongs to the TV and its speakers). */
+    var audioDelayMs by mutableIntStateOf(prefs.getInt("audio_delay_ms", 0))
+        private set
+
     /** Start the next movie with the audio and subtitle language chosen last time. */
     var rememberTracks by mutableStateOf(prefs.getBoolean("remember_tracks", true))
         private set
@@ -96,6 +108,21 @@ class SettingsStore private constructor(private val prefs: SharedPreferences) {
     fun selectPictureMode(mode: Int) {
         pictureMode = mode.coerceIn(0, 2)
         prefs.edit().putInt("picture_mode", pictureMode).apply()
+    }
+
+    fun selectZoomPercent(percent: Int) {
+        zoomPercent = percent.coerceIn(ZOOM_MIN, ZOOM_MAX)
+        prefs.edit().putInt("zoom_percent", zoomPercent).apply()
+    }
+
+    fun selectVerticalPercent(percent: Int) {
+        verticalPercent = percent.coerceIn(VERTICAL_MIN, VERTICAL_MAX)
+        prefs.edit().putInt("vertical_percent", verticalPercent).apply()
+    }
+
+    fun selectAudioDelayMs(milliseconds: Int) {
+        audioDelayMs = milliseconds.coerceIn(-AUDIO_DELAY_LIMIT_MS, AUDIO_DELAY_LIMIT_MS)
+        prefs.edit().putInt("audio_delay_ms", audioDelayMs).apply()
     }
 
     fun toggleRememberTracks() {
@@ -175,6 +202,15 @@ class SettingsStore private constructor(private val prefs: SharedPreferences) {
         /** 50 % ... 120 % in 5 % steps. */
         val UI_SCALES: List<Int> = (50..120 step 5).toList()
         val SEEK_STEPS = listOf(5, 10, 15, 30)
+
+        /** Picture enlargement limits in percent. */
+        const val ZOOM_MIN = 100
+        const val ZOOM_MAX = 150
+        const val VERTICAL_MIN = 80
+        const val VERTICAL_MAX = 150
+
+        /** Audio delay limit: plus or minus one second. */
+        const val AUDIO_DELAY_LIMIT_MS = 1000
         val OSD_SECONDS = listOf(3, 4, 6, 8, 12)
 
         @Volatile

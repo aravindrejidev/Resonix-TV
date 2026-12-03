@@ -10,6 +10,9 @@ object AudioPipeline {
     /** Night mode (compressor). Runs in front of [processor]. */
     val nightMode: NightModeProcessor by lazy { NightModeProcessor() }
 
+    /** Audio delay (sound later or earlier than the picture). Runs behind [processor]. */
+    val audioDelay: AudioDelayProcessor by lazy { AudioDelayProcessor() }
+
     @Volatile
     private var controllerInstance: DspController? = null
 

@@ -127,9 +127,13 @@ No accounts. No ads. No telemetry. Your files stay where they are; the network i
 
 #### Playback
 - **FFmpeg audio decoders** — AC3, E-AC3, DTS, DTS-HD, TrueHD, MLP, FLAC, ALAC, Opus, Vorbis, MP3 and AAC. Android's own decoders are the fallback.
-- **Audio panel** — press DOWN while a movie plays. Six tabs: *Tracks*, *Channels*, *Equalizer*, *Presets*, *Picture* and *Info*.
+- **Audio panel** — press DOWN while a movie plays. Seven tabs: *Tracks*, *Channels*, *Equalizer*, *Presets*, *Picture*, *Sync* and *Info*.
 - **Audio & subtitle tracks** — switch language or subtitle on the fly (or choose *Off*), without leaving the movie. Every track is listed by its language (*Malayalam*, *English* ...) with codec and channel layout below it, so you never have to guess from a file name; a *Commentary* or *Forced* track is marked. The next movie starts with the language you picked last; you can switch this off in Settings.
 - **Picture modes** — Fit, Zoom or Stretch, saved for next time.
+- **Zoom level and vertical scale** — for films that carry black bars *inside* the picture, which no fit mode can remove. In the *Picture* tab, *Zoom level* (100 – 150 %) enlarges the whole picture in proportion (the sides are cut off) and *Vertical scale* (80 – 150 %) makes it taller only (people look a little thinner, the bars leave the screen). Both are remembered for the next movie; OK puts a line back to 100 %. Only the picture is scaled, the subtitles stay where they are.
+- **Playback speed** — 0.5x to 2x in the *Sync* tab. The voices keep their pitch. A small note in the corner reminds you while the speed is not normal. Every movie starts at 1x.
+- **Subtitle delay** — *Sync* tab. Shows the subtitles later or earlier (steps of 0.1 s, hold the key for 0.5 s steps, up to 30 s), for subtitle files and for subtitles inside the movie. It belongs to the movie you are watching; the next movie starts at 0.
+- **Audio delay** — *Sync* tab. Moves the sound later or earlier than the picture (steps of 20 ms, hold for 100 ms, up to one second), for soundbars and receivers that add a delay of their own. It is remembered, because it belongs to your TV and speakers.
 - **Subtitle looks** — size, a clear outline (white or yellow) and height, so they fit your TV.
 - **Next episode** — optional: when a movie ends, the next file in the same folder plays by itself.
 - **Subtitle files** — `.srt`, `.vtt`, `.ass` and `.ssa` files next to the movie are found and (optionally) switched on automatically. The language is read from the file name (`Film.en.srt`, `Film.eng.srt`, `Film.Malayalam.srt` all show up as *English* / *Malayalam*), so *Remember audio and subtitle language* works for them too. The size is adjustable in Settings (75 % – 200 %).
@@ -355,6 +359,15 @@ Press OK on a line to type it: a small box with the TV's keyboard opens. The pas
 | OK | Mute a channel, or reset a band |
 | BACK | Up one level |
 
+**Picture and Sync tabs**
+
+| Key | Action |
+|---|---|
+| UP / DOWN | Choose a line |
+| LEFT / RIGHT | Change the value of the line (hold = bigger steps) |
+| OK | Put the line back to normal (Fit / Zoom / Stretch: choose that mode) |
+| BACK | Up one level |
+
 **Parametric EQ page**
 
 | Key | Action |
@@ -544,6 +557,7 @@ ResonixTV is free software, released under the [GNU General Public License v3.0]
 ### Disclaimer
 - **Sound shaping, not magic.** The EQ and the mixer change how a recording sounds. They cannot bring back detail that was never there, and a very loud boost can still sound distorted even though the soft limiter prevents clipping.
 - **Not every audio path is processed.** The sound engine works on decoded 16-bit and floating-point audio. Audio that reaches your amplifier as an untouched encoded bitstream (passthrough), and 24-bit PCM output, is left as it is. The format shown at the top of the audio panel tells you what the engine is receiving.
+- **Speed and audio delay need decoded sound.** Like the sound engine, playback speed and audio delay work on decoded 16-bit and floating-point audio. While the TV sends an untouched encoded bitstream to your amplifier, they have no effect on the sound.
 - **Surround formats.** Object-based audio such as Dolby Atmos or DTS:X is played as its normal 5.1 / 7.1 channels; the objects are not rendered.
 - **TVs differ.** Android TV hardware and firmware vary a lot. If something misbehaves on your device, please report it with the model name.
 - **Privacy.** Everything happens on the TV. ResonixTV does not upload your files. By itself it only checks GitHub for new versions. It talks to a NAS or PC only if you add a network share, and then only to that server. Share passwords are stored encrypted on the TV and are never logged.

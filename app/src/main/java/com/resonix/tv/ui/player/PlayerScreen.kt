@@ -3,6 +3,7 @@ package com.resonix.tv.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -53,6 +54,7 @@ import com.resonix.tv.player.FrameRateMatcher
 import com.resonix.tv.player.PlayRequest
 import com.resonix.tv.net.SmbUri
 import com.resonix.tv.player.PlaybackStats
+import com.resonix.tv.player.PlayerTuning
 import com.resonix.tv.player.PlayerLifecycle
 import com.resonix.tv.player.PlayerFactory
 import com.resonix.tv.player.hdrName
@@ -205,6 +207,9 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
         poke()
     }
 
+    // Speed, subtitle delay, audio delay and picture zoom: adjusted from the Sync / Picture tabs.
+    val tuning = remember(exo) { PlayerTuning(exo, settings) }
+
     val panelController = remember(exo) {
         AudioPanelController(
             state = panel,
@@ -217,6 +222,7 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
             },
             pictureMode = { settings.pictureMode },
             onPictureMode = { mode -> settings.selectPictureMode(mode) },
+            tuning = tuning,
         )
     }
 
@@ -492,6 +498,8 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
     val subtitleStyle = settings.subtitleStyle
     val subtitleBottomPadding = SettingsStore.SUBTITLE_BOTTOM_PADDING.getOrElse(settings.subtitleHeight) { 0.08f }
     val pictureMode = settings.pictureMode
+    val zoomFactor = settings.zoomPercent / 100f
+    val verticalFactor = settings.verticalPercent / 100f
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -514,6 +522,18 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                     2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
+                // Zoom level and vertical scale: only the video picture is scaled, the subtitles stay where they are.
+                val surface = view.videoSurfaceView
+                if (surface != null) {
+                    var parent = surface.parent
+                    while (parent is ViewGroup) {
+                        parent.clipChildren = false // the enlarged picture may reach beyond its frame
+                        if (parent === view) break
+                        parent = parent.parent
+                    }
+                    surface.scaleX = zoomFactor
+                    surface.scaleY = zoomFactor * verticalFactor
+                }
                 val subtitles = view.subtitleView
                 if (subtitles != null) {
                     subtitles.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleSizePercent / 100f)
@@ -526,6 +546,16 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                 }
             },
         )
+
+        // A reminder while the movie does not play at normal speed.
+        if (tuning.speed != 1f) {
+            NeoText(
+                text = tuning.speedLabel(),
+                size = 22.sp,
+                color = NeoColors.Cyan,
+                modifier = Modifier.align(Alignment.TopEnd).padding(36.dp),
+            )
+        }
 
         val errorText = ui.error
         if (errorText != null) {
@@ -582,6 +612,7 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                 meters = meters,
                 sampleRate = streamFormat.sampleRate,
                 pictureMode = pictureMode,
+                tuning = tuning,
                 stats = stats,
                 videoFormat = videoFormat,
                 audioFormat = audioFormat,

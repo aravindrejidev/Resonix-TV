@@ -19,7 +19,7 @@ object PlayerFactory {
 
     @OptIn(UnstableApi::class)
     fun create(context: Context, networkPlayback: Boolean = false): ExoPlayer {
-        val renderersFactory = ResonixRenderersFactory(context, AudioPipeline.nightMode, AudioPipeline.processor)
+        val renderersFactory = ResonixRenderersFactory(context, AudioPipeline.nightMode, AudioPipeline.processor, AudioPipeline.audioDelay)
             // PREFER: FFmpeg decoders (DTS, TrueHD, E-AC3 ...) win over MediaCodec when available.
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)

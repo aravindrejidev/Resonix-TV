@@ -40,3 +40,8 @@
 -dontwarn sun.security.**
 -dontwarn com.sun.**
 -dontwarn java.lang.management.**
+
+# ---- Subtitle delay ----
+# The text renderer is wrapped with a java.lang.reflect.Proxy (player/SubtitleTiming.kt) that
+# forwards every call of Media3's Renderer interface. Keep that interface as it is.
+-keep interface androidx.media3.exoplayer.Renderer { *; }
