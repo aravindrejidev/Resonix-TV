@@ -16,12 +16,17 @@ import androidx.compose.ui.unit.sp
 import com.resonix.tv.ui.components.NeoChip
 import com.resonix.tv.ui.components.NeoPlayGlyph
 import com.resonix.tv.ui.components.NeoProgress
+import com.resonix.tv.ui.components.NeoTab
 import com.resonix.tv.ui.components.NeoText
 import com.resonix.tv.ui.formatTime
 import com.resonix.tv.ui.theme.NeoColors
 import com.resonix.tv.ui.theme.neuRaised
 
-/** On-screen display at the bottom of the video: title, progress, times and key hints. */
+/**
+ * On-screen display at the bottom of the video: title, progress, times, key hints and, when the
+ * folder has more episodes, the Previous / Next episode buttons. [skipFocus]: -1 = no button chosen,
+ * 0 = Previous, 1 = Next (UP moves the cursor onto the buttons, see PlayerScreen).
+ */
 @Composable
 fun PlayerOsd(
     title: String,
@@ -31,6 +36,9 @@ fun PlayerOsd(
     bufferedMs: Long,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    hasPrevious: Boolean = false,
+    hasNext: Boolean = false,
+    skipFocus: Int = -1,
 ) {
     val progress = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
     val buffered = if (durationMs > 0) bufferedMs.toFloat() / durationMs else 0f
@@ -61,11 +69,24 @@ fun PlayerOsd(
             Spacer(Modifier.weight(1f))
             NeoText(if (durationMs > 0) formatTime(durationMs) else "--:--", size = 16.sp, color = NeoColors.TextSecondary)
         }
+        if (hasPrevious || hasNext) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (hasPrevious) NeoTab("|<  Previous episode", selected = false, focused = skipFocus == 0)
+                if (hasNext) NeoTab("Next episode  >|", selected = false, focused = skipFocus == 1)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NeoChip("LEFT/RIGHT  seek")
-            NeoChip("OK  play/pause")
-            NeoChip("DOWN  audio & EQ")
-            NeoChip("BACK  exit")
+            if (skipFocus >= 0) {
+                NeoChip("LEFT/RIGHT  choose")
+                NeoChip("OK  go")
+                NeoChip("DOWN  back")
+            } else {
+                NeoChip("LEFT/RIGHT  seek")
+                NeoChip("OK  play/pause")
+                if (hasPrevious || hasNext) NeoChip("UP  episodes")
+                NeoChip("DOWN  audio & EQ")
+                NeoChip("BACK  exit")
+            }
         }
     }
 }

@@ -187,6 +187,13 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
 
     var osdVisible by remember { mutableStateOf(true) }
     var osdTick by remember { mutableIntStateOf(0) }
+    // The episodes before and after this one (found in the background): Previous / Next buttons.
+    var previousRequest by remember { mutableStateOf<PlayRequest?>(null) }
+    var nextRequest by remember { mutableStateOf<PlayRequest?>(null) }
+    // Which button of the on-screen display the cursor is on: -1 = none, 0 = Previous, 1 = Next.
+    var skipFocus by remember { mutableIntStateOf(-1) }
+    // A short message at the top ("There is no next episode").
+    var notice by remember { mutableStateOf<String?>(null) }
     val meters = remember { mutableStateListOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f) }
 
     fun poke() {
@@ -209,6 +216,16 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
         exo.prepare()
         exo.play()
         poke()
+    }
+
+    /** Goes to the previous / next episode now (the same screen change as "autoplay next"). */
+    fun skipTo(target: PlayRequest?, missing: String) {
+        if (target == null) {
+            notice = missing
+            return
+        }
+        saveProgress()
+        currentOnPlayNext(target)
     }
 
     // Speed, subtitle delay, audio delay and picture zoom: adjusted from the Sync / Picture tabs.
@@ -392,6 +409,23 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
         onDispose { activity?.let { FrameRateMatcher.apply(it, null) } }
     }
 
+    // Look for the episodes before and after this one. A network folder is listed once for both.
+    LaunchedEffect(request.uri) {
+        val found = withContext(Dispatchers.IO) { FileBrowser.neighboursFor(context, request.uri) }
+        previousRequest = found.previous
+        nextRequest = found.next
+    }
+
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(2500)
+            notice = null
+        }
+    }
+
+    // When the display goes away the cursor leaves the buttons.
+    LaunchedEffect(osdVisible) { if (!osdVisible) skipFocus = -1 }
+
     // OSD hides itself 4 s after the last key press while playing.
     LaunchedEffect(osdTick, osdVisible, ui.isPlaying, panel.open) {
         if (osdVisible && ui.isPlaying && !panel.open) {
@@ -423,6 +457,35 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                 return@handler true
             }
             if (panelController.handleKey(key, repeat)) return@handler true
+            // The cursor is on the Previous / Next buttons: LEFT / RIGHT choose, OK goes, DOWN steps back.
+            if (skipFocus >= 0 && osdVisible) {
+                when (key) {
+                    RemoteKey.LEFT -> {
+                        if (previousRequest != null) skipFocus = 0
+                        poke()
+                        return@handler true
+                    }
+                    RemoteKey.RIGHT -> {
+                        if (nextRequest != null) skipFocus = 1
+                        poke()
+                        return@handler true
+                    }
+                    RemoteKey.SELECT -> {
+                        if (skipFocus == 0) {
+                            skipTo(previousRequest, "There is no previous episode")
+                        } else {
+                            skipTo(nextRequest, "There is no next episode")
+                        }
+                        return@handler true
+                    }
+                    RemoteKey.DOWN -> {
+                        skipFocus = -1
+                        poke()
+                        return@handler true
+                    }
+                    else -> Unit
+                }
+            }
             when (key) {
                 RemoteKey.SELECT, RemoteKey.PLAY_PAUSE -> {
                     if (exo.isPlaying) exo.pause() else exo.play()
@@ -450,7 +513,24 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                     true
                 }
                 RemoteKey.UP -> {
-                    if (osdVisible) osdVisible = false else poke()
+                    when {
+                        !osdVisible -> poke()
+                        // Second press: the cursor moves onto the Previous / Next buttons (when there are any).
+                        skipFocus < 0 && (previousRequest != null || nextRequest != null) -> {
+                            skipFocus = if (nextRequest != null) 1 else 0
+                            poke()
+                        }
+                        else -> osdVisible = false
+                    }
+                    true
+                }
+                // The remote's own "next" / "previous" (or channel +/-) key.
+                RemoteKey.NEXT, RemoteKey.CHANNEL_UP -> {
+                    skipTo(nextRequest, "There is no next episode")
+                    true
+                }
+                RemoteKey.PREVIOUS, RemoteKey.CHANNEL_DOWN -> {
+                    skipTo(previousRequest, "There is no previous episode")
                     true
                 }
                 RemoteKey.DOWN, RemoteKey.MENU -> {
@@ -561,6 +641,16 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
             )
         }
 
+        val noticeText = notice
+        if (noticeText != null) {
+            NeoText(
+                text = noticeText,
+                size = 22.sp,
+                color = NeoColors.Cyan,
+                modifier = Modifier.align(Alignment.TopCenter).padding(36.dp),
+            )
+        }
+
         val errorText = ui.error
         if (errorText != null) {
             Column(
@@ -598,6 +688,9 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
                 durationMs = ui.durationMs,
                 bufferedMs = ui.bufferedMs,
                 isPlaying = ui.isPlaying,
+                hasPrevious = previousRequest != null,
+                hasNext = nextRequest != null,
+                skipFocus = skipFocus,
             )
         }
 

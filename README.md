@@ -142,6 +142,7 @@ No accounts. No ads. No telemetry. Your files stay where they are; the network i
 - **Playback info** — the *Info* tab of the audio panel shows codec, resolution, HDR, bitrate, which decoders really run (hardware or software, FFmpeg or the TV's own), dropped frames, buffer, the screen mode and where the movie comes from (local file, network share or web link).
 - **Self-healing** — after a hiccup (a USB drive that woke up late, a Wi-Fi drop, a decoder that stumbled) the movie restarts by itself, up to twice. If it still fails, an error in plain words tells you what happened and OK tries again. A wrong password on a network share is not retried by the self-healing, and the TV waits 20 seconds before it tries the same login again, so your NAS does not lock the account.
 - **On-screen display** — title, progress, buffering, audio format; it hides itself after a time you choose.
+- **Next / Previous episode** — skip to the neighbouring file of the folder without going back to the list: buttons on the on-screen display, or the NEXT / PREVIOUS keys of the remote. Works on USB drives, network shares and media servers. *Autoplay next* in Settings still starts the next episode by itself when a movie ends.
 - **Fast seeking** — 5, 10, 15 or 30 seconds per press (hold the key to jump further), landing on the nearest keyframe so it stays instant even in big 4K files.
 
 #### Files & Library
@@ -377,7 +378,8 @@ Many NAS boxes and media programs share their movies as a *DLNA* (UPnP) media se
 |---|---|
 | OK / Play-Pause | Play or pause |
 | LEFT / RIGHT | Seek back / forward (hold to jump further) |
-| UP | Show or hide the on-screen display |
+| UP | Show the on-screen display. Press UP again to move onto the **Previous / Next episode** buttons (LEFT / RIGHT choose, OK goes, DOWN steps back); press UP once more to hide the display |
+| NEXT / PREVIOUS (or CH+ / CH−) key of the remote | Next / previous episode in the folder, at once |
 | DOWN or MENU | Open the audio panel |
 | BACK | Close the panel → hide the display → leave the movie |
 

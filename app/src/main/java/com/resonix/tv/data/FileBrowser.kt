@@ -127,6 +127,36 @@ object FileBrowser {
         )
     }
 
+    /** The movies just before and just after the one at an address, for the Previous / Next buttons of the player. */
+    class Neighbours(val previous: PlayRequest?, val next: PlayRequest?)
+
+    private val NO_NEIGHBOURS = Neighbours(null, null)
+
+    /**
+     * The neighbours of [name] in its folder (sorted like the browser shows them). One folder listing
+     * serves both. On a network source the requests are made light: the player looks for the subtitles
+     * itself when one of them is chosen, so this does not ask the server again for every neighbour.
+     */
+    fun neighbours(source: FileSource, dir: String, name: String): Neighbours {
+        val files = list(source, dir)?.filter { !it.isDir } ?: return NO_NEIGHBOURS
+        val index = files.indexOfFirst { it.name == name }
+        if (index < 0) return NO_NEIGHBOURS
+        return Neighbours(
+            previous = files.getOrNull(index - 1)?.let { requestFor(source, dir, it.name) },
+            next = files.getOrNull(index + 1)?.let { requestFor(source, dir, it.name) },
+        )
+    }
+
+    private fun requestFor(source: FileSource, dir: String, name: String): PlayRequest {
+        val uri = source.uriOf(dir, name)
+        val title = name.substringBeforeLast('.')
+        return if (source === LocalFileSource) {
+            PlayRequest(uri, title, findSubtitles(source, dir, name))
+        } else {
+            PlayRequest(uri, title, emptyList(), lookUpSubtitles = true)
+        }
+    }
+
     /** Subtitle files next to the video whose name starts like the video ("Film.srt", "Film.en.srt"). */
     fun findSubtitles(source: FileSource, dir: String, videoName: String): List<SubtitleSource> {
         source.attachedSubtitles(dir, videoName)?.let { return it }
@@ -178,6 +208,10 @@ object FileBrowser {
     /** [findNext] for a stored address. Network shares are asked, so call it from a background dispatcher. */
     fun findNextFor(context: Context, uri: Uri): PlayRequest? =
         runCatching { locate(context, uri)?.let { findNext(it.source, it.dir, it.name) } }.getOrNull()
+
+    /** [neighbours] for a stored address. A network source is asked, so call it from a background dispatcher. */
+    fun neighboursFor(context: Context, uri: Uri): Neighbours =
+        runCatching { locate(context, uri)?.let { neighbours(it.source, it.dir, it.name) } }.getOrNull() ?: NO_NEIGHBOURS
 
     /** [findSubtitles] for a stored address. */
     fun findSubtitlesFor(context: Context, uri: Uri): List<SubtitleSource> =
