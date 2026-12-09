@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.resonix.tv.data.BrowserEntry
+import com.resonix.tv.data.DlnaFileSource
 import com.resonix.tv.data.FileBrowser
 import com.resonix.tv.data.FileSource
 import com.resonix.tv.data.LocalFileSource
@@ -48,6 +49,8 @@ import com.resonix.tv.data.StorageRoot
 import com.resonix.tv.data.StorageRoots
 import com.resonix.tv.input.KeyRouter
 import com.resonix.tv.input.RemoteKey
+import com.resonix.tv.net.DlnaProblem
+import com.resonix.tv.net.DlnaRegistry
 import com.resonix.tv.net.SmbErrors
 import com.resonix.tv.net.SmbProblem
 import com.resonix.tv.net.SmbShareStore
@@ -64,13 +67,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the browser opens on: this TV's storage, or a folder of a saved network share. */
+/** What the browser opens on: this TV's storage, a folder of a saved network share, or a media server's folder. */
 sealed interface BrowseStart {
     /** [dir] null = the list of storage devices. */
     data class Local(val dir: File?) : BrowseStart
 
     /** [shareName] is the share to open on the saved server [shareId]; [path] "" = its top folder. */
     data class Smb(val shareId: String, val shareName: String, val path: String = "") : BrowseStart
+
+    /** A media server (DLNA / UPnP) found by the network search; [path] "" = its top folder (see DlnaPath). */
+    data class Dlna(val serverId: String, val path: String = "") : BrowseStart
 }
 
 /** The source to read from, or the reason it can not be opened; [title] is the heading of a network share. */
@@ -91,6 +97,14 @@ private fun openSource(context: Context, start: BrowseStart): OpenedSource = whe
             }
         }
     }
+    is BrowseStart.Dlna -> {
+        val server = DlnaRegistry.find(start.serverId)
+        if (server == null) {
+            OpenedSource(null, DlnaProblem.SERVER_UNKNOWN.text, "Network")
+        } else {
+            OpenedSource(DlnaFileSource(server), null, server.name)
+        }
+    }
 }
 
 /** Last folder shown per network share: coming back from the player returns to the same folder. */
@@ -100,9 +114,15 @@ private val lastSmbFolder = HashMap<String, String>()
 private val cursorMemory = HashMap<String, Int>()
 
 private fun cursorKey(start: BrowseStart, dir: String?): String =
-    (if (start is BrowseStart.Smb) smbKey(start) else "local") + "|" + (dir ?: "")
+    when (start) {
+        is BrowseStart.Smb -> smbKey(start)
+        is BrowseStart.Dlna -> dlnaKey(start)
+        is BrowseStart.Local -> "local"
+    } + "|" + (dir ?: "")
 
 private fun smbKey(start: BrowseStart.Smb): String = start.shareId + "|" + start.shareName
+
+private fun dlnaKey(start: BrowseStart.Dlna): String = "dlna|" + start.serverId
 
 private sealed interface BrowserRow {
     data object Grant : BrowserRow
@@ -145,7 +165,7 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
     val currentOnPlay by rememberUpdatedState(onPlay)
     val currentOnExit by rememberUpdatedState(onExit)
 
-    val network = start is BrowseStart.Smb
+    val network = start is BrowseStart.Smb || start is BrowseStart.Dlna
     val opened = remember(start) { openSource(context, start) }
     val source = opened.source
 
@@ -161,6 +181,7 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
                     start.dir?.takeIf { it.isDirectory }?.path
                         ?: prefs.getString("last_dir", null)?.takeIf { File(it).isDirectory }
                 is BrowseStart.Smb -> lastSmbFolder[smbKey(start)] ?: start.path
+                is BrowseStart.Dlna -> lastSmbFolder[dlnaKey(start)] ?: start.path
             },
         )
     }
@@ -198,9 +219,12 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
             if (network) entries = emptyList()
             val outcome = withContext(Dispatchers.IO) { runCatching { FileBrowser.list(source, folder) } }
             entries = outcome.getOrNull()
-            listError = outcome.exceptionOrNull()?.let { SmbErrors.describe(it) }
+            listError = outcome.exceptionOrNull()?.let {
+                if (start is BrowseStart.Dlna) DlnaProblem.describe(it) else SmbErrors.describe(it)
+            }
             loading = false
             if (start is BrowseStart.Smb) lastSmbFolder[smbKey(start)] = folder
+            if (start is BrowseStart.Dlna) lastSmbFolder[dlnaKey(start)] = folder
             if (!network) prefs.edit().putString("last_dir", folder).apply()
         }
     }
@@ -300,7 +324,7 @@ fun BrowserScreen(start: BrowseStart, onPlay: (PlayRequest) -> Unit, onExit: () 
     val folder = dir
     val listing = entries
     val heading = when {
-        network -> if (folder.isNullOrEmpty()) opened.title else opened.title + " / " + folder.replace("/", " / ")
+        network -> if (folder.isNullOrEmpty()) opened.title else opened.title + " / " + (source?.displayPath(folder) ?: folder.replace("/", " / "))
         folder == null -> "Storage devices"
         else -> StorageRoots.prettyPath(roots, File(folder))
     }

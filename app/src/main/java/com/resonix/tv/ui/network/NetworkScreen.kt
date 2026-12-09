@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.resonix.tv.input.KeyRouter
 import com.resonix.tv.input.RemoteKey
+import com.resonix.tv.net.DlnaDiscovery
+import com.resonix.tv.net.DlnaRegistry
+import com.resonix.tv.net.DlnaServer
 import com.resonix.tv.net.SmbConnections
 import com.resonix.tv.net.SmbErrors
 import com.resonix.tv.net.SmbShare
@@ -44,6 +48,10 @@ import com.resonix.tv.ui.theme.NeoColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long the TV listens for media servers after the screen opens (or after "Search again"). */
+private const val SEARCH_MS = 12_000L
 
 private sealed interface NetPage {
     data object Shares : NetPage
@@ -62,14 +70,16 @@ private class NetRow(
 )
 
 /**
- * The saved network shares. OK opens a share, RIGHT offers Edit / Delete, "Add share" makes a new one.
+ * The saved network shares and the media servers (DLNA / UPnP) found on the network.
+ * OK opens a share or a media server, RIGHT offers Edit / Delete for a share, "Add share" makes a new one.
  * A share saved without a share name first shows the share names found on the server.
+ * The search for media servers starts by itself when this screen opens.
  */
 @Composable
 fun NetworkScreen(
     onAddShare: () -> Unit,
     onEditShare: (String) -> Unit,
-    onOpenShare: (BrowseStart.Smb) -> Unit,
+    onOpenShare: (BrowseStart) -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -87,6 +97,23 @@ fun NetworkScreen(
     var pickerBusy by remember { mutableStateOf(false) }
     var pickerNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var pickerMessage by remember { mutableStateOf("") }
+
+    // Media servers (DLNA / UPnP): the ones found earlier show at once, the search adds the rest.
+    val dlnaServers = remember { mutableStateListOf<DlnaServer>().also { it.addAll(DlnaRegistry.all()) } }
+    var searching by remember { mutableStateOf(true) }
+    var searchTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(searchTick) {
+        searching = true
+        if (searchTick > 0) dlnaServers.clear()
+        withTimeoutOrNull(SEARCH_MS) {
+            DlnaDiscovery.discover(context).collect { server ->
+                DlnaRegistry.put(server)
+                val known = dlnaServers.indexOfFirst { it.id == server.id }
+                if (known >= 0) dlnaServers[known] = server else dlnaServers.add(server)
+            }
+        }
+        searching = false
+    }
 
     fun showPage(target: NetPage) {
         page = target
@@ -141,7 +168,26 @@ fun NetworkScreen(
                     ),
                 )
             }
+            for (server in dlnaServers.sortedBy { it.name.lowercase() }) {
+                add(
+                    NetRow(
+                        title = server.name,
+                        subtitle = "Media server (DLNA)  |  ${server.host}",
+                        icon = NeoIcon.VIDEO,
+                        marker = "OPEN",
+                        onSelect = { currentOnOpen(BrowseStart.Dlna(server.id, "")) },
+                    ),
+                )
+            }
             add(NetRow("Add share", "A NAS, a PC or a Mac on your network", NeoIcon.PLUS, onSelect = { currentOnAdd() }))
+            add(
+                NetRow(
+                    title = if (searching) "Searching for media servers..." else "Search for media servers",
+                    subtitle = "DLNA / UPnP: Plex, Jellyfin, MiniDLNA, Synology, Windows ...",
+                    icon = NeoIcon.UPDATE,
+                    onSelect = { if (!searching) searchTick++ },
+                ),
+            )
         }
         is NetPage.Options -> {
             val share = store.find(current.id)
@@ -231,13 +277,22 @@ fun NetworkScreen(
     }
 
     val heading = when (current) {
-        NetPage.Shares -> "Saved shares"
+        NetPage.Shares -> "Shares and media servers"
         is NetPage.Options -> store.find(current.id)?.displayName ?: "Share"
         is NetPage.Picker -> "Shares on " + (store.find(current.id)?.host ?: "the server")
     }
     val status = when (current) {
-        NetPage.Shares ->
-            if (shares.isEmpty()) "No saved shares yet. Choose Add share to connect to your NAS or PC." else "${shares.size} saved"
+        NetPage.Shares -> {
+            val shareLine =
+                if (shares.isEmpty()) "No saved shares yet. Choose Add share to connect to your NAS or PC." else "${shares.size} saved"
+            val serverLine = when {
+                dlnaServers.isNotEmpty() ->
+                    "${dlnaServers.size} media server(s) found" + if (searching) ", still searching..." else ""
+                searching -> "Searching for media servers (DLNA)..."
+                else -> "No media server found. Check that media sharing (DLNA / UPnP) is switched on at the server and that the TV is on the same network."
+            }
+            shareLine + "\n\n" + serverLine
+        }
         is NetPage.Options -> if (confirmDelete) "Press OK once more to remove it, or BACK to keep it." else "Choose what to do."
         is NetPage.Picker -> if (pickerBusy) "Looking for shares on the server..." else pickerMessage
     }

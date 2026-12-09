@@ -52,6 +52,7 @@ import com.resonix.tv.input.KeyRouter
 import com.resonix.tv.input.RemoteKey
 import com.resonix.tv.player.FrameRateMatcher
 import com.resonix.tv.player.PlayRequest
+import com.resonix.tv.net.DlnaRegistry
 import com.resonix.tv.net.SmbUri
 import com.resonix.tv.player.PlaybackStats
 import com.resonix.tv.player.PlayerTuning
@@ -160,12 +161,15 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
     val settings = remember { SettingsStore.get(context) }
     val history = remember { HistoryStore.get(context) }
     val dsp = remember { AudioPipeline.controller(context) } // restores saved EQ/channel settings first
-    val exo = remember { PlayerFactory.create(context, SmbUri.isSmb(request.uri)) }
+    // A network movie (SMB share, media server or web link): keep the Wi-Fi awake while it plays.
+    val networkMovie = SmbUri.isSmb(request.uri) || request.uri.scheme == "http" || request.uri.scheme == "https"
+    val exo = remember { PlayerFactory.create(context, networkMovie) }
     val ui = remember(exo) { PlayerUiState(exo) }
     val stats = remember(exo) {
         PlaybackStats().also {
             it.sourceNote = when {
                 SmbUri.isSmb(request.uri) -> "Network share (SMB)"
+                DlnaRegistry.placeOf(request.uri.toString()) != null -> "Media server (DLNA)"
                 request.uri.scheme == "http" || request.uri.scheme == "https" -> "Web link"
                 else -> "Local file"
             }

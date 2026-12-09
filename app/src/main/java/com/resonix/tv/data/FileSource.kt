@@ -4,6 +4,7 @@ import android.net.Uri
 import com.resonix.tv.net.SmbConnections
 import com.resonix.tv.net.SmbCredentials
 import com.resonix.tv.net.SmbUri
+import com.resonix.tv.player.SubtitleSource
 import java.io.File
 
 /** One item of a folder as the source reports it (before filtering and sorting). */
@@ -13,7 +14,8 @@ data class SourceItem(val name: String, val isDir: Boolean, val sizeBytes: Long)
  * A place the file browser can read from: this TV's own storage, or a network share.
  * A folder is named by a [String] path: a full path for local storage, a path inside the share
  * ("Movies/Action", "" = the top) for a network share. Everything here blocks, so call it from a
- * background dispatcher. A network source throws an SmbIoException when the server can not be reached.
+ * background dispatcher. A network source throws an SmbIoException (or a DlnaException) when the server
+ * can not be reached.
  */
 interface FileSource {
     /** Everything in [dir]. Null = the folder cannot be read. */
@@ -26,6 +28,15 @@ interface FileSource {
 
     /** The address used to play the file (also the key of the watch history). */
     fun uriOf(dir: String, name: String): Uri
+
+    /** [dir] as the heading of the browser shows it (the folders from the top, with " / " between). */
+    fun displayPath(dir: String): String = dir.replace("/", " / ")
+
+    /**
+     * Subtitles the source itself lists with the video (a media server does: they are not separate
+     * files there). Null = the source has no such list: look for files that are named like the video.
+     */
+    fun attachedSubtitles(dir: String, name: String): List<SubtitleSource>? = null
 }
 
 /** Internal storage, SD cards and USB drives. */

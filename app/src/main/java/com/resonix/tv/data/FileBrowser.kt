@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.storage.StorageManager
 import androidx.media3.common.MimeTypes
+import com.resonix.tv.net.DlnaRegistry
 import com.resonix.tv.net.SmbShareStore
 import com.resonix.tv.net.SmbUri
 import com.resonix.tv.player.PlayRequest
@@ -91,6 +92,9 @@ object FileBrowser {
 
     private fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase()
 
+    /** True when the name ends in a video or audio extension the browser lists. */
+    fun isMediaName(name: String): Boolean = extensionOf(name) in MEDIA_EXTENSIONS
+
     /** Folders first, then media files, both sorted by name. Null = the folder cannot be read. */
     fun list(source: FileSource, dir: String): List<BrowserEntry>? {
         val items = source.listRaw(dir) ?: return null
@@ -125,6 +129,7 @@ object FileBrowser {
 
     /** Subtitle files next to the video whose name starts like the video ("Film.srt", "Film.en.srt"). */
     fun findSubtitles(source: FileSource, dir: String, videoName: String): List<SubtitleSource> {
+        source.attachedSubtitles(dir, videoName)?.let { return it }
         val base = videoName.substringBeforeLast('.')
         val items = runCatching { source.listRaw(dir) }.getOrNull() ?: return emptyList()
         val matches = items.filter { item ->
@@ -144,7 +149,7 @@ object FileBrowser {
         }
     }
 
-    /** Works out where a stored address (file:// or smb://) lives. Other kinds have no neighbours. */
+    /** Works out where a stored address (file://, smb:// or a media server's http address) lives. Other kinds have no neighbours. */
     private fun locate(context: Context, uri: Uri): Located? {
         if (uri.scheme == "file") {
             val file = File(uri.path ?: return null)
@@ -160,6 +165,12 @@ object FileBrowser {
                 parsed.path.substringBeforeLast('/', ""),
                 parsed.path.substringAfterLast('/'),
             )
+        }
+        if (uri.scheme == "http" || uri.scheme == "https") {
+            // A movie of a media server (DLNA): its address was listed earlier in this session.
+            val place = DlnaRegistry.placeOf(uri.toString()) ?: return null
+            val server = DlnaRegistry.find(place.serverId) ?: return null
+            return Located(DlnaFileSource(server), place.dir, place.name)
         }
         return null
     }
