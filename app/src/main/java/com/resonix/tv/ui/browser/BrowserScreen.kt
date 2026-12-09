@@ -146,7 +146,7 @@ private fun openAllFilesSettings(context: Context) {
     if (!opened) {
         Toast.makeText(
             context,
-            "This TV has no such settings page. With a computer run: adb shell appops set com.resonix.tv MANAGE_EXTERNAL_STORAGE allow",
+            "This TV has no such settings page. With a computer run: adb shell appops set ${context.packageName} MANAGE_EXTERNAL_STORAGE allow",
             Toast.LENGTH_LONG,
         ).show()
     }

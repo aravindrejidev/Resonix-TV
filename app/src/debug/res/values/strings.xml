@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the debug (test) build: the name under the icon, so it is not mixed up with the real app. -->
+<resources>
+    <string name="app_name">ResonixTV Debug</string>
+</resources>

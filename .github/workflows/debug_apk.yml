@@ -1,0 +1,300 @@
+# ResonixTV - build a DEBUG test APK (not a release).
+#
+# Run it:  Actions tab > "Debug APK" > Run workflow > pick the TV's CPU type > Run.
+# Result:  ResonixTV-debug.apk as a downloadable artifact of the run (zip, login needed).
+#          Tick "publish" to also get a direct download link (pre-release "debug") that the
+#          Downloader app on the TV can open - no login, no zip.
+#
+# The test app is a SECOND app next to the real one: package com.resonix.tv.debug, name
+# "ResonixTV Debug". It has its own settings, shares and history, never touches the release
+# app, and its in-app updater is switched off. Both can stay installed.
+#
+# The pre-release is not a "latest" release, so the in-app updater of the real app ignores it.
+# A debug build is slower than a release build (no R8, debuggable): judge speed on a release.
+#
+# Keep these in sync with build_apk.yml (they share the FFmpeg cache): Gradle, NDK, CMake, build tools.
+
+name: Debug APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: "CPU type of the test TV (most TVs: arm64-v8a, older/cheaper ones: armeabi-v7a)"
+        type: choice
+        default: arm64-v8a
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - arm64-v8a,armeabi-v7a
+          - all
+      publish:
+        description: "Also publish a pre-release with a direct download link (for the Downloader app)"
+        type: boolean
+        default: false
+
+concurrency:
+  # A newer run of the same branch replaces a running one.
+  group: debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # only used to publish the pre-release when "publish" is ticked
+
+env:
+  GRADLE_VERSION: "9.6.0"
+  NDK_VERSION: "28.2.13676358"
+  CMAKE_VERSION: "3.22.1"
+  BUILD_TOOLS_VERSION: "36.0.0"
+  ALL_ABIS: "arm64-v8a armeabi-v7a x86_64 x86"
+
+jobs:
+  debug:
+    name: Build debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      # The project may sit in a sub-folder if the ZIP was uploaded with its top folder.
+      - name: Locate Gradle project
+        run: |
+          FOUND="$(find . -maxdepth 3 -name settings.gradle.kts -not -path './.git/*' -printf '%d %p\n' | sort -n | head -n 1 | cut -d' ' -f2-)"
+          if [ -z "$FOUND" ]; then
+            echo "::error title=Gradle project not found::settings.gradle.kts is missing. Upload the CONTENTS of the ResonixTV folder (not the folder itself) to the repository root."
+            exit 1
+          fi
+          DIR="$(dirname "$FOUND")"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Gradle project directory: $DIR"
+          MEDIA3_VERSION="$(sed -n 's/^media3 = "\([^"]*\)".*/\1/p' "$DIR/gradle/libs.versions.toml" | head -n 1)"
+          echo "MEDIA3_VERSION=$MEDIA3_VERSION" >> "$GITHUB_ENV"
+
+      # Which CPU types go into the APK, and how this build is named on the TV (Settings shows the name).
+      - name: Prepare the build
+        env:
+          INPUT_ABI: ${{ inputs.abi }}
+        run: |
+          if [ "$INPUT_ABI" = "all" ]; then
+            ABIS="$(echo "$ALL_ABIS" | tr ' ' ',')"
+          else
+            ABIS="$INPUT_ABI"
+          fi
+          echo "ABIS=$ABIS" >> "$GITHUB_ENV"
+          echo "APP_VERSION=debug-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "CPU types: $ABIS"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle ${{ env.GRADLE_VERSION }}
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-provider: basic
+
+      - name: Install Android SDK components
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::warning::sdkmanager not found - Gradle will download missing SDK parts itself."
+            exit 0
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+            "build-tools;${BUILD_TOOLS_VERSION}" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}" > /dev/null \
+            || echo "::warning::sdkmanager could not install everything - Gradle will try the rest."
+
+      # Quick checks (seconds). A failure is shown on the summary page but does not stop the build:
+      # you still get an APK to look at.
+      - name: DSP self-test (host build)
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Iapp/src/main/cpp app/src/main/cpp/dsp/*.cpp tools/dsp_selftest_main.cpp -o "$RUNNER_TEMP/dsp_selftest"
+          "$RUNNER_TEMP/dsp_selftest" | tee "$RUNNER_TEMP/dsp-selftest.txt"
+          { echo '### DSP self-test'; echo '```'; tail -n 3 "$RUNNER_TEMP/dsp-selftest.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: DLNA protocol self-test (host build)
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dlna_selftest"
+          javac -d "$RUNNER_TEMP/dlna_selftest" app/src/main/java/com/resonix/tv/net/Dlna*.java tools/DlnaSelfTest.java
+          java -cp "$RUNNER_TEMP/dlna_selftest" DlnaSelfTest | tee "$RUNNER_TEMP/dlna-selftest.txt"
+          { echo '### DLNA protocol self-test'; echo '```'; tail -n 1 "$RUNNER_TEMP/dlna-selftest.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Same cache key as the release workflow: if a release (or an earlier debug build) already
+      # built the FFmpeg audio decoders, they are restored here in seconds.
+      - name: Restore FFmpeg decoder cache
+        id: ffcache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ${{ env.PROJECT_DIR }}/third_party/media3-ffmpeg
+            ${{ env.PROJECT_DIR }}/app/src/main/java/androidx/media3/decoder/ffmpeg
+          key: ffmpeg-${{ runner.os }}-media3-${{ env.MEDIA3_VERSION }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('**/scripts/setup_ffmpeg.sh') }}
+
+      - name: Build FFmpeg audio decoders (LGPL)
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          export NDK_PATH="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash scripts/setup_ffmpeg.sh 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
+
+      - name: Save FFmpeg decoder cache
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ${{ env.PROJECT_DIR }}/third_party/media3-ffmpeg
+            ${{ env.PROJECT_DIR }}/app/src/main/java/androidx/media3/decoder/ffmpeg
+          key: ffmpeg-${{ runner.os }}-media3-${{ env.MEDIA3_VERSION }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('**/scripts/setup_ffmpeg.sh') }}
+
+      # For a test build a missing decoder is only a warning (DTS / TrueHD would not play).
+      - name: Check FFmpeg decoders are in place
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          ROOT="third_party/media3-ffmpeg/jni/ffmpeg/android-libs"
+          for abi in ${ABIS//,/ }; do
+            if [ -f "$ROOT/$abi/libavcodec.a" ]; then echo "FFmpeg decoders: $abi ok"; else echo "::warning::No FFmpeg decoders for $abi - DTS / TrueHD / E-AC3 will not play in this build."; fi
+          done
+
+      - name: Build debug APK
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          gradle assembleDebug --stacktrace --console=plain \
+            "-Presonix.abis=$ABIS" "-PappVersion=$APP_VERSION" "-PappVersionCode=$GITHUB_RUN_NUMBER" \
+            2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+          SRC="$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SRC" ]; then
+            echo "::error::Gradle finished but no debug APK was produced."
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$SRC" dist/ResonixTV-debug.apk
+          ls -lh dist
+
+      # The APK must be signed, be the SEPARATE test app and carry the chosen CPU types.
+      - name: Verify APK
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          BT="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+          if [ ! -x "$BT/apksigner" ]; then
+            BT="$(dirname "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)")"
+          fi
+          F="dist/ResonixTV-debug.apk"
+          fail=0
+          "$BT/apksigner" verify "$F" > /dev/null || { echo "::error::signature check failed"; fail=1; }
+          BADGING="$("$BT/aapt2" dump badging "$F")"
+          grep -q "name='com.resonix.tv.debug'" <<< "$BADGING" || { echo "::error::package name is not com.resonix.tv.debug"; fail=1; }
+          grep -q "versionName='$APP_VERSION'" <<< "$BADGING" || { echo "::error::wrong versionName"; fail=1; }
+          LIBS="$(unzip -Z1 "$F" | grep '^lib/' || true)"
+          for abi in ${ABIS//,/ }; do
+            grep -q "^lib/$abi/libresonix_native.so$" <<< "$LIBS" || { echo "::error::libresonix_native.so missing for $abi"; fail=1; }
+          done
+          [ "$fail" = "0" ] || exit 1
+          echo "package: com.resonix.tv.debug   version: $APP_VERSION   CPU types: $ABIS"
+          sha256sum "$F"
+
+      - name: Upload APK (artifact of this run)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ResonixTV-debug-${{ github.run_number }}
+          path: ${{ env.PROJECT_DIR }}/dist/ResonixTV-debug.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      # One fixed address that always holds the newest test build:
+      #   https://github.com/<owner>/<repo>/releases/download/debug/ResonixTV-debug.apk
+      - name: Publish pre-release "debug"
+        if: inputs.publish
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "Test build #${GITHUB_RUN_NUMBER} from commit ${GITHUB_SHA::7} (CPU types: ${ABIS})."
+            echo ""
+            echo "This is the SEPARATE test app \`com.resonix.tv.debug\` (name: ResonixTV Debug). It does not replace the real app."
+            echo "The newest test build always replaces this pre-release."
+          } > "$RUNNER_TEMP/debug-notes.md"
+          gh release delete debug --cleanup-tag --yes || true
+          gh release create debug dist/ResonixTV-debug.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "ResonixTV debug build #${GITHUB_RUN_NUMBER}" \
+            --notes-file "$RUNNER_TEMP/debug-notes.md"
+
+      - name: Summary
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          PUBLISHED: ${{ inputs.publish }}
+        run: |
+          {
+            echo "### Debug APK ready"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Package | \`com.resonix.tv.debug\` (a second app, name \"ResonixTV Debug\") |"
+            echo "| Version shown in Settings | \`${APP_VERSION}\` |"
+            echo "| CPU types | \`${ABIS}\` |"
+            echo "| Size | $(du -h dist/ResonixTV-debug.apk | cut -f1) |"
+            echo ""
+            echo "**Get it:** the artifact \`ResonixTV-debug-${GITHUB_RUN_NUMBER}\` at the bottom of this page (a zip: unpack it, then install the APK)."
+            if [ "$PUBLISHED" = "true" ]; then
+              echo ""
+              echo "**Direct link for the Downloader app on the TV:**"
+              echo ""
+              echo "\`https://github.com/${GITHUB_REPOSITORY}/releases/download/debug/ResonixTV-debug.apk\`"
+            fi
+            echo ""
+            echo "**With a computer:** \`adb install -r ResonixTV-debug.apk\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Short, copy-friendly error digest on the run's summary page (handy on a phone).
+      - name: Summarize errors
+        if: failure()
+        run: |
+          {
+            echo "### Debug build failed - key errors"
+            echo "Copy the block below when asking for help."
+            echo '```'
+            if [ -f "$RUNNER_TEMP/gradle-build.log" ]; then
+              grep -E '^e: |CMake Error|error: |Could not (resolve|find)|Missing class' "$RUNNER_TEMP/gradle-build.log" | head -n 25 || true
+              echo '---'
+              sed -n '/^FAILURE: /,/^\* Try:/p' "$RUNNER_TEMP/gradle-build.log" | head -n 40 || true
+            fi
+            if [ -f "$RUNNER_TEMP/ffmpeg-build.log" ]; then
+              echo '--- FFmpeg build ---'
+              grep -iE 'error|fatal|not found|No such file' "$RUNNER_TEMP/ffmpeg-build.log" | head -n 15 || true
+              tail -n 25 "$RUNNER_TEMP/ffmpeg-build.log" || true
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log-${{ github.run_number }}
+          path: ${{ runner.temp }}/gradle-build.log
+          retention-days: 7
+          if-no-files-found: ignore

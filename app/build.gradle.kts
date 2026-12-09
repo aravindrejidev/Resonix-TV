@@ -30,7 +30,9 @@ android {
         // The version is typed in when the release workflow is started (-PappVersion=...).
         val appVersion = providers.gradleProperty("appVersion").orElse("0.0.0-dev").get()
         versionName = appVersion
-        versionCode = versionCodeFor(appVersion)
+        // A test build (debug workflow) passes its own, ever-growing code (-PappVersionCode=...).
+        versionCode = providers.gradleProperty("appVersionCode").map { it.toInt() }
+            .orElse(versionCodeFor(appVersion)).get()
         // "owner/repo" of the GitHub repository that built this APK: the in-app updater looks there.
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: ""}\"")
 
@@ -96,6 +98,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The test build is a second app next to the real one (com.resonix.tv.debug, label
+            // "ResonixTV Debug"): own settings, shares and history, so testing never touches the
+            // real installation. Signed with the same fixed debug key as the release build.
+            applicationIdSuffix = ".debug"
+            // The in-app updater would offer the release app (another package): switch it off.
+            buildConfigField("String", "UPDATE_REPO", "\"\"")
+        }
         release {
             // R8 on, but signed with the debug key so the APK can be sideloaded directly.
             isMinifyEnabled = true

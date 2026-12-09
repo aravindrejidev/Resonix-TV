@@ -470,6 +470,8 @@ g++ -std=c++20 -O2 -Iapp/src/main/cpp app/src/main/cpp/dsp/*.cpp tools/dsp_selft
 
 Releases are built by GitHub Actions: open **Actions → Release APK → Run workflow**, type the version (for example `1.0.4`) and run it. The workflow builds every CPU type, checks each APK, and publishes them as the release `v1.0.4`. The repository must be **public** so the in-app updater can download without a login.
 
+**Test builds.** To try a change before releasing it, open **Actions → Debug APK → Run workflow** and pick the CPU type of your TV. You get `ResonixTV-debug.apk` as an artifact of the run; tick *publish* to also get a direct link (`.../releases/download/debug/ResonixTV-debug.apk`) that the Downloader app on the TV can open. The test build is a **separate app** (`com.resonix.tv.debug`, name *ResonixTV Debug*) with its own settings, shares and history, so it installs next to the real one and never touches it. Its in-app updater is off, and it is slower than a release build (no R8): judge speed on a release.
+
 ---
 
 <a id="architecture"></a>
@@ -491,7 +493,7 @@ ResonixTV is a single-module Kotlin app with a C++ sound engine. The engine has 
 | `update/` | GitHub release checker, APK picker, downloader and installer |
 | `tools/` | The DSP self-test and the DLNA protocol self-test, both run on a computer |
 | `scripts/` | `setup_ffmpeg.sh`, which builds the FFmpeg decoders |
-| `.github/workflows/` | The release workflow |
+| `.github/workflows/` | The release workflow (`build_apk.yml`) and the test-build workflow (`debug_apk.yml`) |
 
 **Built with:** Kotlin · Jetpack Compose · AndroidX Media3 / ExoPlayer · FFmpeg (LGPL build via Media3's `decoder_ffmpeg`) · [smbj](https://github.com/hierynomus/smbj) (SMB 2/3 in pure Java) · C++20 through JNI · GitHub Actions
 
