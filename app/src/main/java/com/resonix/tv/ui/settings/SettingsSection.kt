@@ -31,6 +31,7 @@ import com.resonix.tv.data.Thumbnails
 import com.resonix.tv.input.RemoteKey
 import com.resonix.tv.ui.components.NeoIcon
 import com.resonix.tv.ui.components.NeoSectionHeader
+import com.resonix.tv.net.CastReceiver
 import com.resonix.tv.ui.components.NeoSettingRow
 import com.resonix.tv.ui.components.NeoText
 import com.resonix.tv.ui.shell.SectionKeys
@@ -126,6 +127,18 @@ fun SettingsSection(active: Boolean, keys: SectionKeys, onOpenDiagnostics: () ->
                 chevron = true, onSelect = {
                     dsp.resetAll()
                     message = "Audio settings were reset."
+                }),
+        ),
+        SettingLine.Header("NETWORK"),
+        SettingLine.Entry(
+            SettingEntry("Receive casts from phones (DLNA)",
+                ("Lets a phone send a movie to this TV (BubbleUPnP, VLC and other DLNA apps). Works while ResonixTV is open. " +
+                    CastReceiver.status).trim(),
+                NeoIcon.NETWORK,
+                toggle = settings.castReceiver,
+                onSelect = {
+                    settings.toggleCastReceiver()
+                    CastReceiver.refresh(context)
                 }),
         ),
         SettingLine.Header("LIBRARY"),

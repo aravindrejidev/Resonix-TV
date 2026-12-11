@@ -94,7 +94,7 @@ object DlnaDiscovery {
     }
 
     /** Wi-Fi chips drop multicast packets to save power unless an app asks for them. */
-    private fun acquireMulticastLock(context: Context): WifiManager.MulticastLock? {
+    internal fun acquireMulticastLock(context: Context): WifiManager.MulticastLock? {
         return try {
             val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             val lock = wifi?.createMulticastLock("resonix-dlna")
@@ -108,7 +108,7 @@ object DlnaDiscovery {
     }
 
     /** The network card of the connection in use (Wi-Fi or cable), so the call goes out the right way. */
-    private fun activeInterface(context: Context): NetworkInterface? {
+    internal fun activeInterface(context: Context): NetworkInterface? {
         return try {
             val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return null

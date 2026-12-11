@@ -539,13 +539,13 @@ public final class DlnaProtocol {
     }
 
     /** "dc:title" -> "title". The prefix a server picks does not matter. */
-    private static String localName(Node node) {
+    static String localName(Node node) {
         String name = node.getNodeName();
         int colon = name.indexOf(':');
         return colon >= 0 ? name.substring(colon + 1) : name;
     }
 
-    private static List<Element> children(Element parent) {
+    static List<Element> children(Element parent) {
         List<Element> result = new ArrayList<>();
         NodeList nodes = parent.getChildNodes();
         for (int i = 0; i < nodes.getLength(); i++) {
@@ -555,14 +555,14 @@ public final class DlnaProtocol {
         return result;
     }
 
-    private static Element child(Element parent, String local) {
+    static Element child(Element parent, String local) {
         for (Element element : children(parent)) {
             if (localName(element).equals(local)) return element;
         }
         return null;
     }
 
-    private static Element findFirst(Element root, String local) {
+    static Element findFirst(Element root, String local) {
         if (localName(root).equals(local)) return root;
         for (Element element : children(root)) {
             Element found = findFirst(element, local);
@@ -571,13 +571,13 @@ public final class DlnaProtocol {
         return null;
     }
 
-    private static String text(Element element) {
+    static String text(Element element) {
         if (element == null) return "";
         String content = element.getTextContent();
         return content == null ? "" : content.trim();
     }
 
-    private static String attr(Element element, String local) {
+    static String attr(Element element, String local) {
         NamedNodeMap attributes = element.getAttributes();
         for (int i = 0; i < attributes.getLength(); i++) {
             Node attribute = attributes.item(i);

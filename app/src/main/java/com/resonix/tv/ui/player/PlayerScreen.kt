@@ -52,7 +52,9 @@ import com.resonix.tv.input.KeyRouter
 import com.resonix.tv.input.RemoteKey
 import com.resonix.tv.player.FrameRateMatcher
 import com.resonix.tv.player.PlayRequest
+import com.resonix.tv.net.CastReceiver
 import com.resonix.tv.net.DlnaRegistry
+import com.resonix.tv.net.DlnaRenderer
 import com.resonix.tv.net.SmbUri
 import com.resonix.tv.player.PlaybackStats
 import com.resonix.tv.player.PlayerTuning
@@ -203,6 +205,7 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
 
     /** Remembers how far you got (Home > Recently Watched). Reads the player directly. */
     fun saveProgress() {
+        if (request.fromCast) return
         val duration = exo.duration
         val position = exo.currentPosition
         if (duration != C.TIME_UNSET && duration > 0 && position > 3_000) {
@@ -259,6 +262,7 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
         PlayerLifecycle.onAppStopped = stopHandler
         onDispose {
             if (PlayerLifecycle.onAppStopped === stopHandler) PlayerLifecycle.onAppStopped = null
+            if (request.fromCast) CastReceiver.reportStopped(request.uri.toString())
             saveProgress()
             ui.detach()
             exo.removeAnalyticsListener(stats)
@@ -317,8 +321,10 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
     }
 
     LaunchedEffect(request) {
-        val saved = history.find(uriKey)
-        val startMs = if (settings.resumePlayback && saved != null && saved.positionMs > 5_000 && saved.progress < 0.95f) {
+        val saved = if (request.fromCast) null else history.find(uriKey)
+        val startMs = if (request.fromCast) {
+            request.startPositionMs
+        } else if (settings.resumePlayback && saved != null && saved.positionMs > 5_000 && saved.progress < 0.95f) {
             saved.positionMs
         } else {
             0L
@@ -368,6 +374,45 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit, onPlayNext: (PlayRequ
             ui.poll()
             delay(400)
         }
+    }
+
+    // Cast to TV: a phone steers this movie (play, pause, seek, stop).
+    LaunchedEffect(exo) {
+        if (!request.fromCast) return@LaunchedEffect
+        CastReceiver.commands.collect { command ->
+            when (command) {
+                CastReceiver.Command.Play -> exo.play()
+                CastReceiver.Command.Pause -> exo.pause()
+                CastReceiver.Command.Stop -> currentOnExit()
+                is CastReceiver.Command.Seek -> exo.seekTo(command.positionMs)
+            }
+        }
+    }
+
+    // Cast to TV: tell the phone how far the movie is, twice a second.
+    LaunchedEffect(exo) {
+        if (!request.fromCast) return@LaunchedEffect
+        val address = request.uri.toString()
+        while (true) {
+            val length = exo.duration
+            val state = when {
+                exo.playbackState == Player.STATE_ENDED -> DlnaRenderer.STATE_STOPPED
+                exo.playbackState == Player.STATE_IDLE ->
+                    if (ui.error != null) DlnaRenderer.STATE_STOPPED else DlnaRenderer.STATE_TRANSITIONING
+                exo.playbackState == Player.STATE_BUFFERING -> DlnaRenderer.STATE_TRANSITIONING
+                exo.playWhenReady -> DlnaRenderer.STATE_PLAYING
+                else -> DlnaRenderer.STATE_PAUSED
+            }
+            CastReceiver.reportPlayback(address, state, exo.currentPosition, if (length == C.TIME_UNSET) 0L else length)
+            val seek = CastReceiver.takePendingSeek()
+            if (seek >= 0) exo.seekTo(seek)
+            delay(500)
+        }
+    }
+
+    // Cast to TV: the phone's volume slider and mute button.
+    LaunchedEffect(exo, CastReceiver.outputVolume) {
+        if (request.fromCast) exo.volume = CastReceiver.outputVolume
     }
 
     val view = LocalView.current

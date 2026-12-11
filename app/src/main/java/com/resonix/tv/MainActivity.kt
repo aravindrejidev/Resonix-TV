@@ -15,6 +15,7 @@ import com.resonix.tv.audio.NativeBridge
 import com.resonix.tv.diag.AppLog
 import com.resonix.tv.input.KeyRouter
 import com.resonix.tv.input.RemoteKey
+import com.resonix.tv.net.CastReceiver
 import com.resonix.tv.player.FfmpegInfo
 import com.resonix.tv.player.PlayerLifecycle
 import com.resonix.tv.ui.ResonixApp
@@ -59,10 +60,17 @@ class MainActivity : ComponentActivity() {
         }, "resonix-warmup").start()
     }
 
+    /** The cast receiver (phones sending movies to the TV) runs while the app is on the screen. */
+    override fun onStart() {
+        super.onStart()
+        CastReceiver.setForeground(applicationContext, true)
+    }
+
     /** Home button, TV going to sleep, screen saver: pause the movie and remember where it stopped. */
     override fun onStop() {
         super.onStop()
         PlayerLifecycle.onAppStopped?.invoke()
+        CastReceiver.setForeground(applicationContext, false)
     }
 
     override fun onNewIntent(intent: Intent) {

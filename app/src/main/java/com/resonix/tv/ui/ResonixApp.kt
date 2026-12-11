@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.resonix.tv.data.MediaLibrary
 import com.resonix.tv.data.SettingsStore
+import com.resonix.tv.net.CastReceiver
 import com.resonix.tv.player.PlayRequest
 import com.resonix.tv.ui.browser.BrowseStart
 import com.resonix.tv.ui.browser.BrowserScreen
@@ -81,6 +82,24 @@ fun ResonixApp(
             onIncomingHandled()
         }
     }
+
+    // A phone casts a movie to this TV (DLNA): open it in the player, in place of a movie that is open.
+    LaunchedEffect(Unit) {
+        CastReceiver.requests.collect { cast ->
+            val request = PlayRequest(
+                uri = cast.uri,
+                title = cast.title,
+                subtitles = cast.subtitles,
+                fromCast = true,
+                startPositionMs = cast.startMs,
+            )
+            val top = stack.lastOrNull()
+            if (top is Overlay.Player) stack[stack.lastIndex] = Overlay.Player(request) else stack.add(Overlay.Player(request))
+        }
+    }
+
+    // The Settings switch may be changed while the app is open.
+    LaunchedEffect(settings.castReceiver) { CastReceiver.refresh(context) }
 
     CompositionLocalProvider(LocalDensity provides appDensity) {
         Box(Modifier.fillMaxSize().neoBackground()) {

@@ -65,6 +65,10 @@ class SettingsStore private constructor(private val prefs: SharedPreferences) {
     var autoSubtitles by mutableStateOf(prefs.getBoolean("auto_subtitles", true))
         private set
 
+    /** Let a phone send a movie to this TV (DLNA "cast"). Works while ResonixTV is on the screen. */
+    var castReceiver by mutableStateOf(prefs.getBoolean("cast_receiver", true))
+        private set
+
     /**
      * Size history: 80 % was a bit too big, 70 % a bit too small, so the default is now 75 %.
      * The first start of this version moves everybody to 75 %, unless a size other than the
@@ -174,6 +178,11 @@ class SettingsStore private constructor(private val prefs: SharedPreferences) {
     fun toggleResume() {
         resumePlayback = !resumePlayback
         prefs.edit().putBoolean("resume", resumePlayback).apply()
+    }
+
+    fun toggleCastReceiver() {
+        castReceiver = !castReceiver
+        prefs.edit().putBoolean("cast_receiver", castReceiver).apply()
     }
 
     fun toggleAutoSubtitles() {

@@ -130,9 +130,10 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p "$RUNNER_TEMP/dlna_selftest"
-          javac -d "$RUNNER_TEMP/dlna_selftest" app/src/main/java/com/resonix/tv/net/Dlna*.java tools/DlnaSelfTest.java
+          javac -d "$RUNNER_TEMP/dlna_selftest" app/src/main/java/com/resonix/tv/net/*.java tools/DlnaSelfTest.java tools/DlnaRendererSelfTest.java
           java -cp "$RUNNER_TEMP/dlna_selftest" DlnaSelfTest | tee "$RUNNER_TEMP/dlna-selftest.txt"
-          { echo '### DLNA protocol self-test'; echo '```'; tail -n 1 "$RUNNER_TEMP/dlna-selftest.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          java -cp "$RUNNER_TEMP/dlna_selftest" DlnaRendererSelfTest | tee -a "$RUNNER_TEMP/dlna-selftest.txt"
+          { echo '### DLNA self-tests (media server + cast receiver)'; echo '```'; grep -E 'checks,' "$RUNNER_TEMP/dlna-selftest.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # Same cache key as the release workflow: if a release (or an earlier debug build) already
       # built the FFmpeg audio decoders, they are restored here in seconds.

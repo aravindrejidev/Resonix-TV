@@ -18,4 +18,8 @@ data class PlayRequest(
     val subtitles: List<SubtitleSource> = emptyList(),
     /** True: the player screen looks for the subtitle files itself (used for network shares, where asking can be slow). */
     val lookUpSubtitles: Boolean = false,
+    /** True: a phone sent this movie to the TV (DLNA "cast"). It is steered from the phone and kept out of the watch history. */
+    val fromCast: Boolean = false,
+    /** Where a cast movie starts (the phone may ask for a position before it says Play). */
+    val startPositionMs: Long = 0L,
 )

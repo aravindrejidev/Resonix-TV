@@ -129,9 +129,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dlna_selftest"
-          javac -d "$RUNNER_TEMP/dlna_selftest" app/src/main/java/com/resonix/tv/net/Dlna*.java tools/DlnaSelfTest.java
+          javac -d "$RUNNER_TEMP/dlna_selftest" app/src/main/java/com/resonix/tv/net/*.java tools/DlnaSelfTest.java tools/DlnaRendererSelfTest.java
           java -cp "$RUNNER_TEMP/dlna_selftest" DlnaSelfTest | tee "$RUNNER_TEMP/dlna-selftest.txt"
-          { echo '### DLNA protocol self-test'; echo '```'; tail -n 1 "$RUNNER_TEMP/dlna-selftest.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          java -cp "$RUNNER_TEMP/dlna_selftest" DlnaRendererSelfTest | tee -a "$RUNNER_TEMP/dlna-selftest.txt"
+          { echo '### DLNA self-tests (media server + cast receiver)'; echo '```'; grep -E 'checks,' "$RUNNER_TEMP/dlna-selftest.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # FFmpeg audio decoders (DTS, TrueHD, E-AC3 ...): built once, then restored from the cache.
       # A release is never published without them - if this step fails, the release stops here.

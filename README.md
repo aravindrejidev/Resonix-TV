@@ -31,7 +31,7 @@
 </p>
 <br/>
 
-[**Showcase**](#showcase) · [**Features**](#features) · [**Audio Chain**](#audio-chain) · [**Download**](#download) · [**Network Shares**](#network) · [**Media Servers**](#dlna) · [**Remote Control**](#remote) · [**Settings**](#settings) · [**Architecture**](#architecture) · [**Contributing**](#contributing) · [**Support**](#support) · [**Disclaimer**](#disclaimer)
+[**Showcase**](#showcase) · [**Features**](#features) · [**Audio Chain**](#audio-chain) · [**Download**](#download) · [**Network Shares**](#network) · [**Media Servers**](#dlna) · [**Cast to TV**](#cast) · [**Remote Control**](#remote) · [**Settings**](#settings) · [**Architecture**](#architecture) · [**Contributing**](#contributing) · [**Support**](#support) · [**Disclaimer**](#disclaimer)
 
 <br/>
 
@@ -151,6 +151,7 @@ No accounts. No ads. No telemetry. Your files stay where they are; the network i
 - **Recently Watched** — Home shows your last 8 movies with preview pictures and a progress bar; *View all* lists up to 30. Press OK to continue where you stopped. *Clear watch history* in Settings removes the list and the pictures.
 - **Network shares (SMB)** — play movies from a NAS or a PC. The *Network* card on Home lists your saved shares and *Add share* sets up a new one (name, server, share, user, password, domain or guest login). *Find servers* looks for NAS boxes and PCs on your network by itself, and *Test connection* says in plain words what is wrong (wrong password, server not found, timeout, SMB version). Passwords are encrypted with the Android Keystore and are never written to the log or to the watch history. The same browser, sorting, subtitle files, resume, next-episode autoplay and 24p matching work on a share as on a USB drive, and seeking works too. SMB 2 and SMB 3 only (SMB 1 is not supported); no preview pictures for network files. See [Network Shares](#network) for the full guide.
 - **Media servers (DLNA / UPnP)** — play movies from Plex, Jellyfin, MiniDLNA, Synology Media Server, Windows Media Sharing and other DLNA servers. The *Network* screen looks for media servers by itself and lists them next to your saved shares; no password or setup is needed. The same browser, sorting, resume and next-episode autoplay work, and subtitles the server offers are loaded. See [Media Servers](#dlna) for the full guide.
+- **Cast to TV (DLNA)** — send a movie from a phone app (BubbleUPnP, VLC, "Cast to device" on Windows ...) to the TV and steer it from the phone: play, pause, seek, volume, stop. ResonixTV shows up as a media renderer while the app is open; can be switched off in Settings. See [Cast to TV](#cast).
 - **Open from anywhere** — "Open with ResonixTV" from a file manager, a browser or another app, for video and audio files and for web links (`http` / `https`).
 
 #### Tools
@@ -336,6 +337,34 @@ Many NAS boxes and media programs share their movies as a *DLNA* (UPnP) media se
 
 ---
 
+<a id="cast"></a>
+## 📲 Cast to TV (DLNA)
+
+ResonixTV can be the *screen* for your phone: a DLNA / UPnP app on the phone sends a movie address to the TV, ResonixTV plays it, and the phone becomes the remote control (play, pause, seek, volume, stop). Nothing is copied to the TV.
+
+**Use it**
+1. Open ResonixTV on the TV and leave it on the screen. (The receiver only works while the app is open.)
+2. On the phone, open an app with a DLNA / UPnP *play to* function, for example **BubbleUPnP** or **VLC** (renderer list), or use *Cast to device* on Windows 10 / 11.
+3. Choose the renderer called **ResonixTV (name of your TV)**, pick a video and play it. It opens in the ResonixTV player.
+4. Steer it from the phone. The TV remote works too: BACK closes the movie, and the phone sees that it stopped.
+
+**Settings → Network → Receive casts from phones (DLNA)** switches the receiver on or off (on by default). Its line shows the name the phones see, or why it could not start.
+
+**Good to know**
+- *Google Cast* (the Chromecast button in YouTube, Netflix ...) is a different technology and does not work with ResonixTV. Only apps with DLNA / UPnP work.
+- DLNA has no password: while the receiver is on, any device on your network can send a movie to the TV. Switch it off in Settings on a shared or public network.
+- Only `http://` and `https://` addresses are accepted. A phone app that streams a file from the phone needs the phone awake and on the same network.
+- A cast movie is not added to *Recently Watched* and has no Previous / Next buttons: the phone decides what plays next.
+- Subtitles that the phone app lists with the movie are loaded.
+
+| Problem | What to try |
+|---|---|
+| The phone does not list the TV | Is ResonixTV open on the TV? Same Wi-Fi / network on both (not a guest network)? Some routers block this kind of discovery. |
+| "Could not start" in Settings | Check that the TV is connected to a network, then switch the receiver off and on again. |
+| The movie does not start | Try another file, or a different phone app. Some apps send a converted stream. |
+
+---
+
 <a id="remote"></a>
 ## 🎮 Remote Control
 
@@ -486,12 +515,12 @@ ResonixTV is a single-module Kotlin app with a C++ sound engine. The engine has 
 | `audio/` | Kotlin side of the engine: settings that are saved, graphic and parametric EQ models, EQ curve maths, the ExoPlayer audio processor |
 | `player/` | ExoPlayer setup, FFmpeg renderer factory, play requests, `SmbDataSource` (plays `smb://` files with seeking) |
 | `data/` | Storage devices, file browser (`FileSource`: this TV's storage or a network share), watch history, settings, preview pictures |
-| `net/` | Network shares: saved shares, Keystore-encrypted passwords, the SMB connection (smbj), plain-words errors, server discovery. Media servers (DLNA / UPnP): `Dlna*.java` is the plain-Java protocol (SSDP search, SOAP Browse, DIDL-Lite parser), `DlnaDiscovery.kt` and `DlnaRegistry.kt` connect it to the app |
+| `net/` | Network shares: saved shares, Keystore-encrypted passwords, the SMB connection (smbj), plain-words errors, server discovery. Media servers (DLNA / UPnP): `Dlna*.java` is the plain-Java protocol (SSDP search, SOAP Browse, DIDL-Lite parser), `DlnaDiscovery.kt` and `DlnaRegistry.kt` connect it to the app. Cast receiver: `DlnaRenderer.java` (UPnP renderer), `DlnaRendererSsdp.java` (being found), `UpnpHttpServer.java`, and `CastReceiver.kt` (connects it to the player) |
 | `input/` | Remote-control key mapping and routing |
 | `diag/` | The error log file |
 | `ui/` | Compose screens: shell, home, browser, network, history, player, audio panel, EQ, settings, update, diagnostics, and the neumorphic theme and components |
 | `update/` | GitHub release checker, APK picker, downloader and installer |
-| `tools/` | The DSP self-test and the DLNA protocol self-test, both run on a computer |
+| `tools/` | The DSP self-test, the media-server self-test and the cast-receiver self-test, all run on a computer |
 | `scripts/` | `setup_ffmpeg.sh`, which builds the FFmpeg decoders |
 | `.github/workflows/` | The release workflow (`build_apk.yml`) and the test-build workflow (`debug_apk.yml`) |
 
@@ -547,7 +576,7 @@ pie showData title What ResonixTV is made of (non-blank lines of code)
 - [ ] Audio delay, to fix lip-sync on soundbars and receivers
 - [ ] Stereo downmix that keeps dialogue clear on TVs with two speakers
 - [ ] Network shares: ask the server for its full list of shares (today the usual share names are tried), preview pictures, remember the position in a folder
-- [ ] Cast to the TV (DLNA renderer): send a video from a phone to ResonixTV
+- [x] Cast to the TV (DLNA renderer): send a video from a phone to ResonixTV
 - [ ] Sorting and search in the file browser
 
 Have an idea? Open an [issue](https://github.com/aravindrejidev/Resonix-TV/issues) and tell us.
@@ -599,7 +628,8 @@ ResonixTV is free software, released under the [GNU General Public License v3.0]
 - **TVs differ.** Android TV hardware and firmware vary a lot. If something misbehaves on your device, please report it with the model name.
 - **Privacy.** Everything happens on the TV. ResonixTV does not upload your files. By itself it only checks GitHub for new versions. It talks to a NAS or PC only if you add a network share, and then only to that server. Share passwords are stored encrypted on the TV and are never logged.
 - **Network shares.** Playback over Wi-Fi depends on your network: a very high-bitrate movie may stutter if the connection is slow, and a cable is more dependable. Only SMB 2 and SMB 3 servers work. The TV cannot list every share on a server by itself (see [Network Shares](#network)).
-- **Media servers (DLNA).** The TV finds servers by a network broadcast (multicast). Some routers and guest Wi-Fi networks block it; then no server appears even though it is switched on. Casting from a phone to the TV is not part of this yet (see the roadmap).
+- **Media servers (DLNA).** The TV finds servers by a network broadcast (multicast). Some routers and guest Wi-Fi networks block it; then no server appears even though it is switched on.
+- **Cast to TV.** The receiver works only while ResonixTV is on the TV screen (not in the background). Casting from YouTube, Netflix and other apps uses *Google Cast* (Chromecast), a different technology that ResonixTV does not offer. Only apps with a DLNA / UPnP "Play to" function can send to ResonixTV.
 
 ---
 
